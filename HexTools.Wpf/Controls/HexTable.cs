@@ -241,7 +241,26 @@ namespace HexTools.Wpf
                 var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 5, 10, 5) };
                 // Has to be a binding: the grid reuses its cells for other rows while scrolling, without calling this again.
                 text.SetBinding(TextBlock.TextProperty, new Binding($"[{_index}]") { Mode = BindingMode.OneWay });
-                return text;
+                return _table._choices[_index]?.Any(c => EditLink.FindPlace(c) != null) == true ? AddEditLink(text) : text;
+            }
+
+            /// <summary>The same button as next to a drop-down.</summary>
+            private FrameworkElement AddEditLink(TextBlock text)
+            {
+                var button = new Button { Focusable = false, Height = 26, Width = 26, Margin = new Thickness(0, 0, 6, 0) };
+                button.SetResourceReference(StyleProperty, "Hex.IconButton");
+                button.SetResourceReference(TagProperty, "Icon.Edit");
+                ChoiceItem Find() => button.DataContext is HexTableRow row ? _table._choices[_index]?.FirstOrDefault(c => c.Key == (long)row.GetKey(_index)) : null;
+                void Show()
+                {
+                    var item = Find();
+                    button.Visibility = EditLink.FindPlace(item) == null ? Visibility.Hidden : Visibility.Visible;
+                    button.ToolTip = EditLink.CreateHint(item);
+                }
+                button.DataContextChanged += (s, e) => Show();
+                button.Click += (s, e) => { if (Find() is ChoiceItem item && EditLink.FindPlace(item) != null) EditLink.Open(item.List, item.Index); };
+                DockPanel.SetDock(button, Dock.Right);
+                return new DockPanel { Children = { button, text } };
             }
 
             protected override FrameworkElement GenerateEditingElement(DataGridCell cell, object dataItem)

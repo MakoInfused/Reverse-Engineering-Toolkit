@@ -111,6 +111,7 @@ namespace HexTools.Wpf
     {
         private readonly FlagsField _field = new FlagsField();
         private string _labels = "";
+        private string _hints = "";
 
         public HexFlags()
         {
@@ -135,12 +136,35 @@ namespace HexTools.Wpf
                 _labels = value;
                 Children.Clear();
                 foreach (string label in value.Split('|')) Children.Add(CreateBox(Children.Count, label.Trim()));
+                ShowHints();
+            }
+        }
+
+        /// <summary>The tooltips in the order of the labels, separated by "|". Flags without one stay empty.</summary>
+        public string Hints
+        {
+            get => _hints;
+            set
+            {
+                _hints = value;
+                ShowHints();
+            }
+        }
+
+        private void ShowHints()
+        {
+            string[] hints = _hints.Split('|');
+            for (int i = 0; i < Children.Count; i++)
+            {
+                string hint = i < hints.Length ? hints[i].Trim() : "";
+                ((CheckBox)Children[i]).ToolTip = hint == "" ? null : hint;
             }
         }
 
         private CheckBox CreateBox(int flag, string label)
         {
             var box = new CheckBox { Content = label, IsEnabled = FieldHost.InDesigner(this) };
+            ToolTipService.SetShowDuration(box, 60000);
             box.Click += (s, e) =>
             {
                 if (_field.Set(flag, box.IsChecked == true)) return;

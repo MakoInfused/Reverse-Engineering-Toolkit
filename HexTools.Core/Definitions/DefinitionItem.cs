@@ -16,9 +16,13 @@ namespace HexTools.Core
         [JsonIgnore]
         public int Address
         {
-            get => HexConvert.ToInt(Offset);
+            get => MovedTo ?? HexConvert.ToInt(Offset);
             set => Offset = HexConvert.ToAddress(value);
         }
+
+        /// <summary>Where the data is in the open ROM, when that is not the address of the list. It is never saved with the list.</summary>
+        [JsonIgnore]
+        public int? MovedTo { get; internal set; }
     }
 
     public sealed class DefinitionTable

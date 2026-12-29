@@ -45,6 +45,12 @@ namespace HexTools.Core
         /// <summary>Base for text and other tables, 0 when there is none.</summary>
         int TableOffset { get; }
 
+        /// <summary>Gets an address of the list and returns the one for the open ROM, or null when it is the same.</summary>
+        Func<int, int?> FindMoved { get; set; }
+
+        /// <summary>Asks <see cref="FindMoved"/> again for every item.</summary>
+        void RefreshMoved();
+
         string AddressText(int index);
         bool Rename(int index, string name);
         bool SetAddress(int index, int address);

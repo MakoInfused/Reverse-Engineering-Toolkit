@@ -24,6 +24,10 @@ namespace HexTools.Wpf
         public long Key { get; }
         public string Name { get; }
         public string KeyText { get; }
+
+        /// <summary>The list this comes from and its number there, for <see cref="EditLink"/>. Null when it comes from nowhere.</summary>
+        public string List { get; set; }
+        public int Index { get; set; }
         public override string ToString() => $"{KeyText}: {Name}";
     }
 
@@ -37,7 +41,7 @@ namespace HexTools.Wpf
             var items = new List<ChoiceItem>();
             foreach (string name in (sources ?? "").Split(','))
                 foreach (var item in DefinitionCatalog.Find(name)?.Items ?? new SourceItem[0])
-                    items.Add(new ChoiceItem(item.Address.HasValue ? HexConvert.ConvertAddress(item.Address.Value, format, items.Count) : items.Count, item.Name, digits));
+                    items.Add(new ChoiceItem(item.Address.HasValue ? HexConvert.ConvertAddress(item.Address.Value, format, items.Count) : items.Count, item.Name, digits) { List = name.Trim(), Index = item.Index });
             if (nullKey.HasValue) items.Add(new ChoiceItem(nullKey.Value, "None", digits));
             return items;
         }
@@ -54,9 +58,66 @@ namespace HexTools.Wpf
         }
     }
 
-    /// <summary>A drop-down which does not change when the page is scrolled over it.</summary>
+    /// <summary>
+    /// A drop-down which does not change when the page is scrolled over it. When its choices are items of a list which can be edited
+    /// somewhere else, it has a button which leads there.
+    /// </summary>
     public class ChoiceBox : ComboBox
     {
+        /// <summary>Set to false to have no button for editing, even if there is a place for it.</summary>
+        public bool AllowEditLink { get; set; } = true;
+
+        /// <summary>Shows a choice which cannot be changed.</summary>
+        public bool IsFixed
+        {
+            get => EditLink.GetIsFixed(this);
+            set => EditLink.SetIsFixed(this, value);
+        }
+
+        public ChoiceBox()
+        {
+            CommandBindings.Add(new CommandBinding(EditLink.Command, (s, e) => EditSelected(), (s, e) => e.CanExecute = AllowEditLink && EditLink.FindPlace(SelectedItem as ChoiceItem) != null));
+        }
+
+        /// <summary>Goes to the place where the selected item can be edited.</summary>
+        public void EditSelected()
+        {
+            var item = SelectedItem as ChoiceItem;
+            if (AllowEditLink && EditLink.FindPlace(item) != null) EditLink.Open(item.List, item.Index);
+        }
+
+        private void ShowEditLink()
+        {
+            // The button is there for all choices of a list, so that nothing moves when another one is selected.
+            EditLink.SetIsShown(this, AllowEditLink && Items.OfType<ChoiceItem>().Select(i => i.List).Distinct().Any(l => l != null && EditLink.Describe(l) != null));
+            EditLink.SetHint(this, EditLink.CreateHint(SelectedItem as ChoiceItem));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        protected override void OnItemsSourceChanged(System.Collections.IEnumerable oldValue, System.Collections.IEnumerable newValue)
+        {
+            base.OnItemsSourceChanged(oldValue, newValue);
+            ShowEditLink();
+        }
+
+        protected override void OnSelectionChanged(SelectionChangedEventArgs e)
+        {
+            base.OnSelectionChanged(e);
+            ShowEditLink();
+        }
+
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            if (IsFixed && e.Key != Key.Tab && Keyboard.Modifiers == ModifierKeys.None) e.Handled = true;
+            base.OnPreviewKeyDown(e);
+        }
+
+        protected override void OnPreviewTextInput(TextCompositionEventArgs e)
+        {
+            if (IsFixed) e.Handled = true;
+            base.OnPreviewTextInput(e);
+        }
+
         protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
         {
             if (!IsDropDownOpen)

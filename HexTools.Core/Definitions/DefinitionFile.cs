@@ -32,6 +32,7 @@ namespace HexTools.Core
         public IReadOnlyList<SourceItem> Items => _items;
         public int TableOffset => HexConvert.ToInt(_data.Table?.Offset);
         public event EventHandler Changed;
+        public Func<int, int?> FindMoved { get; set; }
 
         /// <summary>Reads the file again, for example after it was edited in a text editor.</summary>
         public void Reload()
@@ -64,8 +65,33 @@ namespace HexTools.Core
 
         private void Refresh()
         {
+            Follow();
             _items = _data.List.Select((item, i) => new SourceItem(i, item.Name ?? "", item.Offset == null ? (int?)null : item.Address)).ToList();
             Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void RefreshMoved()
+        {
+            var before = _data.List.Select(i => i.MovedTo).ToList();
+            Follow();
+            if (!before.SequenceEqual(_data.List.Select(i => i.MovedTo))) Refresh();
+        }
+
+        private void Follow()
+        {
+            if (FindMoved == null) return;
+            var defaults = Parse(_default).List;
+            for (int i = 0; i < _data.List.Count; i++)
+            {
+                var item = _data.List[i];
+                item.MovedTo = item.Offset == null ? null : FindMoved(HexConvert.ToInt(item.Offset));
+                if (item.MovedTo != null || item.Offset == null || i >= defaults.Count || defaults[i].Name != item.Name || defaults[i].Offset == null) continue;
+                // Older versions wrote the new address into the list, where it is wrong for every other ROM.
+                int original = HexConvert.ToInt(defaults[i].Offset), address = HexConvert.ToInt(item.Offset);
+                if (original == address || FindMoved(original) != address) continue;
+                item.Offset = defaults[i].Offset;
+                item.MovedTo = address;
+            }
         }
 
         /// <summary>Saves the file and tells everybody who shows it.</summary>
@@ -111,6 +137,7 @@ namespace HexTools.Core
             var item = _data.List[index];
             if (item.Offset != null && item.Address == address) return false;
             // Keeps the number of digits used in the file.
+            item.MovedTo = null;
             item.Offset = HexConvert.ToAddress(address, Math.Max(4, (item.Offset?.Length ?? 8) - 2));
             Commit();
             return true;

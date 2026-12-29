@@ -133,6 +133,13 @@ namespace HexTools.Wpf
             set => Select(value);
         }
 
+        /// <summary>Selects a record, also when the list is filtered.</summary>
+        public void Show(int index)
+        {
+            if (_filter != null) _filter.Text = "";
+            Select(index);
+        }
+
         public override void OnApplyTemplate()
         {
             base.OnApplyTemplate();
