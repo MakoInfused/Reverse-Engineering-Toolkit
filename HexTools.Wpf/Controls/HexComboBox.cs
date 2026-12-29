@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using HexTools.Core;
+
+namespace HexTools.Wpf
+{
+    public sealed class ChoiceItem
+    {
+        public ChoiceItem(long key, string name, int digits)
+        {
+            // Pointers are often stored without their bank.
+            Key = key & HexConvert.MaxValue((digits + 1) / 2);
+            key = Key;
+            Name = name;
+            KeyText = key.ToString("X" + digits, CultureInfo.InvariantCulture);
+        }
+
+        public long Key { get; }
+        public string Name { get; }
+        public string KeyText { get; }
+        public override string ToString() => $"{KeyText}: {Name}";
+    }
+
+    /// <summary>Builds choices from the lists in <see cref="DefinitionCatalog"/>.</summary>
+    public static class Choices
+    {
+        /// <param name="sources">One or more list names, separated by commas.</param>
+        /// <param name="nullKey">Adds a "None" entry with this key.</param>
+        public static List<ChoiceItem> Create(string sources, AddressFormat format, int digits, long? nullKey)
+        {
+            var items = new List<ChoiceItem>();
+            foreach (string name in (sources ?? "").Split(','))
+                foreach (var item in DefinitionCatalog.Find(name)?.Items ?? new SourceItem[0])
+                    items.Add(new ChoiceItem(item.Address.HasValue ? HexConvert.ConvertAddress(item.Address.Value, format, items.Count) : items.Count, item.Name, digits));
+            if (nullKey.HasValue) items.Add(new ChoiceItem(nullKey.Value, "None", digits));
+            return items;
+        }
+
+        public static void Watch(string sources, EventHandler handler, bool add)
+        {
+            foreach (string name in (sources ?? "").Split(','))
+            {
+                var source = DefinitionCatalog.Find(name);
+                if (source == null) continue;
+                source.Changed -= handler;
+                if (add) source.Changed += handler;
+            }
+        }
+    }
+
+    /// <summary>A drop-down which does not change when the page is scrolled over it.</summary>
+    public class ChoiceBox : ComboBox
+    {
+        protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+        {
+            if (!IsDropDownOpen)
+            {
+                e.Handled = true;
+                (Parent as UIElement)?.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = this });
+                return;
+            }
+            base.OnPreviewMouseWheel(e);
+        }
+    }
+
+    /// <summary>A number in the ROM which stands for an item of a list.</summary>
+    public class HexComboBox : ChoiceBox, IFieldControl
+    {
+        private readonly NumberField _field = new NumberField();
+        private bool _loading;
+
+        public HexComboBox()
+        {
+            IsEnabled = FieldHost.InDesigner(this);
+            _field.Loaded += (s, e) => ShowField();
+            Loaded += (s, e) =>
+            {
+                Choices.Watch(ItemSource, OnItemsChanged, true);
+                Fill();
+            };
+            Unloaded += (s, e) => Choices.Watch(ItemSource, OnItemsChanged, false);
+        }
+
+        public RomField Field => _field;
+
+        [TypeConverter(typeof(HexIntConverter))]
+        public int Offset
+        {
+            get => _field.Offset;
+            set => _field.Offset = value;
+        }
+
+        /// <summary>Bytes in the ROM.</summary>
+        public int Length
+        {
+            get => _field.Length;
+            set => _field.Length = value;
+        }
+
+        /// <summary>Names of lists in the <see cref="DefinitionCatalog"/>, separated by commas.</summary>
+        public string ItemSource { get; set; }
+
+        /// <summary>What the ROM stores: the address of the item in some format, or its index.</summary>
+        public AddressFormat KeyFormat { get; set; }
+
+        /// <summary>The number which means nothing is selected, such as 0xFF. Leave empty when there is none.</summary>
+        public string NullKey { get; set; }
+
+        public bool IsNull => !string.IsNullOrEmpty(NullKey) && _field.Value == HexConvert.ToInt(NullKey);
+        public long Key => _field.Value;
+
+        /// <summary>Raised after the field was loaded or changed.</summary>
+        public event EventHandler FieldChanged;
+
+        private void OnItemsChanged(object sender, EventArgs e) => Fill();
+
+        private void ShowField()
+        {
+            Fill();
+            IsEnabled = _field.IsAvailable;
+            FieldChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void Fill()
+        {
+            if (FieldHost.InDesigner(this)) return;
+            _loading = true;
+            long? nullKey = string.IsNullOrEmpty(NullKey) ? (long?)null : HexConvert.ToInt(NullKey);
+            var items = Choices.Create(ItemSource, KeyFormat, Length * 2, nullKey);
+            var selected = items.FirstOrDefault(i => i.Key == _field.Value);
+            if (selected == null && _field.IsAvailable)
+            {
+                // Keep showing what is in the ROM, even when it is not on the list.
+                selected = new ChoiceItem(_field.Value, "(not in the list)", Length * 2);
+                items.Add(selected);
+            }
+            ItemsSource = items;
+            SelectedItem = _field.IsAvailable ? selected : null;
+            _loading = false;
+        }
+
+        protected override void OnSelectionChanged(SelectionChangedEventArgs e)
+        {
+            base.OnSelectionChanged(e);
+            if (_loading || !(SelectedItem is ChoiceItem item)) return;
+            if (!_field.SetValue(item.Key))
+            {
+                FieldHost.Report(_field);
+                Fill();
+                return;
+            }
+            FieldChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+}

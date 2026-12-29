@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Visuals only. Anything that reads or writes the ROM belongs into HexTools.Core. -->
+  <PropertyGroup>
+    <TargetFramework>net471</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>HexTools.Wpf</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <UseWPF>true</UseWPF>
+    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
+    <Title>Hex Tools WPF</Title>
+    <Description>WPF controls and themes for HexTools.Core.</Description>
+    <Company>Cetra Studios</Company>
+    <Product>Hex Tools for Mod Editors</Product>
+    <Copyright>©  2014 Cetra Studios</Copyright>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0</AssemblyVersion>
+    <FileVersion>2.0.0</FileVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HexTools.Core\HexTools.Core.csproj" />
+  </ItemGroup>
+</Project>

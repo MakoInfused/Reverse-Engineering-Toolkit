@@ -1,0 +1,21 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Light theme. Every theme has to define the same keys. -->
+    <SolidColorBrush x:Key="Hex.Background" Color="#F4F5F7" />
+    <SolidColorBrush x:Key="Hex.Sidebar" Color="#EAECF0" />
+    <SolidColorBrush x:Key="Hex.Surface" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Hex.Input" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Hex.Hover" Color="#E9EBEF" />
+    <SolidColorBrush x:Key="Hex.Pressed" Color="#DCDFE5" />
+    <SolidColorBrush x:Key="Hex.Border" Color="#DFE2E8" />
+    <SolidColorBrush x:Key="Hex.InputBorder" Color="#8B93A1" />
+    <SolidColorBrush x:Key="Hex.Text" Color="#1B1E24" />
+    <SolidColorBrush x:Key="Hex.TextMuted" Color="#59606D" />
+    <SolidColorBrush x:Key="Hex.TextDisabled" Color="#A2A8B3" />
+    <SolidColorBrush x:Key="Hex.Accent" Color="#C24A00" />
+    <SolidColorBrush x:Key="Hex.AccentHover" Color="#A63F00" />
+    <SolidColorBrush x:Key="Hex.AccentText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Hex.Selection" Color="#FBE3D3" />
+    <SolidColorBrush x:Key="Hex.Error" Color="#B42318" />
+    <SolidColorBrush x:Key="Hex.ErrorSurface" Color="#FDECEA" />
+</ResourceDictionary>

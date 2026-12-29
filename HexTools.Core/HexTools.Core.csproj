@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ROM logic only. This project must never reference WinForms, WPF or any other UI framework. -->
+  <PropertyGroup>
+    <TargetFramework>net471</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>HexTools.Core</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Title>Hex Tools Core</Title>
+    <Description>UI independent ROM editing: memory, undo, offsets, fields, text tables, graphics and compression.</Description>
+    <Company>Cetra Studios</Company>
+    <Product>Hex Tools for Mod Editors</Product>
+    <Copyright>©  2014 Cetra Studios</Copyright>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0</AssemblyVersion>
+    <FileVersion>2.0.0</FileVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+</Project>
