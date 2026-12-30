@@ -46,8 +46,15 @@ namespace HexTools.Wpf
         public long Maximum { get; set; } = long.MaxValue;
         public long Increment { get; set; } = 1;
 
+        /// <summary>Only multiples of this can be entered. Everything else is rounded down.</summary>
+        public long Multiple { get; set; } = 1;
+
         /// <summary>Digits to show in hexadecimal, or 0 for decimal.</summary>
         public int HexDigits { get; set; }
+
+        /// <summary>A number with a meaning of its own, and the text to show for it while nobody is typing.</summary>
+        public long? SpecialValue { get; set; }
+        public string SpecialText { get; set; }
 
         /// <summary>Raised after the user entered another number.</summary>
         public event EventHandler ValueEntered;
@@ -57,7 +64,7 @@ namespace HexTools.Wpf
 
         private void OnValueChanged() => ShowValue();
 
-        protected void ShowValue() => Text = HexDigits > 0
+        protected void ShowValue() => Text = SpecialText != null && Value == SpecialValue && !IsKeyboardFocused ? SpecialText : HexDigits > 0
             ? Value.ToString("X" + HexDigits, CultureInfo.InvariantCulture)
             : Value.ToString("N0", CultureInfo.CurrentCulture);
 
@@ -94,6 +101,7 @@ namespace HexTools.Wpf
         {
             // What is in the ROM can be out of range, but just looking at it must not change it.
             if (value == Value) return;
+            if (Multiple > 1) value -= value % Multiple;
             value = Math.Max(LowerLimit, Math.Min(UpperLimit, value));
             if (value == Value) return;
             Value = value;
@@ -150,6 +158,7 @@ namespace HexTools.Wpf
         protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
         {
             base.OnGotKeyboardFocus(e);
+            if (SpecialText != null) ShowValue();
             SelectAll();
         }
 
@@ -216,12 +225,22 @@ namespace HexTools.Wpf
         /// <summary>Raised after the field was loaded or changed.</summary>
         public event EventHandler FieldChanged;
 
+        /// <summary>What is in the ROM, which can be more than what is shown.</summary>
+        public long StoredValue => _field.IsAvailable ? _field.Value : 0;
+
+        /// <summary>Changes the number of the ROM to the one which is shown.</summary>
+        protected virtual long Decode(long stored) => stored;
+
+        /// <summary>Changes what was entered to the number for the ROM.</summary>
+        /// <param name="stored">What the ROM has until now.</param>
+        protected virtual long Encode(long entered, long stored) => entered;
+
         protected override long UpperLimit => Math.Min(Maximum, HexConvert.MaxValue(Length));
 
         private void ShowField()
         {
             _loading = true;
-            Value = _field.IsAvailable ? _field.Value : 0;
+            Value = Decode(StoredValue);
             ShowValue();
             IsEnabled = _field.IsAvailable && AllowEdit;
             _loading = false;
@@ -231,9 +250,10 @@ namespace HexTools.Wpf
         protected override void OnValueEntered()
         {
             if (_loading) return;
-            _field.Minimum = Minimum;
-            _field.Maximum = Maximum;
-            if (!_field.SetValue(Value))
+            long value = Encode(Value, StoredValue);
+            _field.Minimum = Math.Min(Minimum, value);
+            _field.Maximum = Math.Max(Maximum, value);
+            if (!_field.SetValue(value))
             {
                 FieldHost.Report(_field);
                 ShowField();

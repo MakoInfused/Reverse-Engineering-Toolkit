@@ -2,7 +2,7 @@
 
 | Project | Contains | May reference |
 | --- | --- | --- |
-| `HexTools.Core` | Everything that reads, checks or writes the ROM: `RomDocument` (memory, undo), `RomField` and its subclasses, offsets, text tables, definition files, tiles, compression | No UI framework |
+| `HexTools.Core` | Everything that reads, checks or writes the ROM: `RomDocument` (memory, undo), `RomField` and its subclasses, offsets, text tables, definition files, tiles, compression, sound (`Audio`: WAV and OGG files, BRR samples, the sound chip of the SNES) | No UI framework |
 | `HexTools.Wpf` | How it looks: controls, themes, dialogs | `HexTools.Core` |
 | `HexTools`, `BasicTools` | The original WinForms controls, used by the WinForms editor | WinForms |
 

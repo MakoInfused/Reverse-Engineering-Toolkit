@@ -41,13 +41,15 @@ namespace HexTools.Wpf
             var items = new List<ChoiceItem>();
             foreach (string name in (sources ?? "").Split(','))
                 foreach (var item in DefinitionCatalog.Find(name)?.Items ?? new SourceItem[0])
-                    items.Add(new ChoiceItem(item.Address.HasValue ? HexConvert.ConvertAddress(item.Address.Value, format, items.Count) : items.Count, item.Name, digits) { List = name.Trim(), Index = item.Index });
+                    items.Add(new ChoiceItem(item.Address.HasValue ? HexConvert.ConvertAddress(item.Address.Value, format, items.Count) : items.Count, ItemDetails.Describe(name, item), digits) { List = name.Trim(), Index = item.Index });
             if (nullKey.HasValue) items.Add(new ChoiceItem(nullKey.Value, "None", digits));
             return items;
         }
 
         public static void Watch(string sources, EventHandler handler, bool add)
         {
+            ItemDetails.Changed -= handler;
+            if (add) ItemDetails.Changed += handler;
             foreach (string name in (sources ?? "").Split(','))
             {
                 var source = DefinitionCatalog.Find(name);
@@ -67,6 +69,26 @@ namespace HexTools.Wpf
         /// <summary>Set to false to have no button for editing, even if there is a place for it.</summary>
         public bool AllowEditLink { get; set; } = true;
 
+        /// <summary>Whether there is a button which opens the <see cref="ItemPicker"/>. Without a value, there is one when the choices have pictures.</summary>
+        public bool? HasPicker
+        {
+            get => _hasPicker;
+            set
+            {
+                _hasPicker = value;
+                ShowEditLink();
+            }
+        }
+        private bool? _hasPicker;
+        public string PickerTitle { get; set; } = "Choose";
+
+        /// <summary>Whether there is a search box above the choices. Without a value it is the same as for all drop-downs, see <see cref="DropDownSearch"/>.</summary>
+        public bool? IsSearchable
+        {
+            get => DropDownSearch.GetIsSearchable(this);
+            set => DropDownSearch.SetIsSearchable(this, value);
+        }
+
         /// <summary>Shows a choice which cannot be changed.</summary>
         public bool IsFixed
         {
@@ -77,6 +99,15 @@ namespace HexTools.Wpf
         public ChoiceBox()
         {
             CommandBindings.Add(new CommandBinding(EditLink.Command, (s, e) => EditSelected(), (s, e) => e.CanExecute = AllowEditLink && EditLink.FindPlace(SelectedItem as ChoiceItem) != null));
+            CommandBindings.Add(new CommandBinding(ItemPicker.Command, (s, e) => Choose(), (s, e) => e.CanExecute = ItemPicker.GetIsShown(this) && !IsFixed));
+        }
+
+        /// <summary>Lets the user choose in a window with pictures.</summary>
+        public void Choose()
+        {
+            var items = Items.OfType<ChoiceItem>().ToList();
+            long? chosen = ItemPicker.Ask(this, PickerTitle, view => ItemPictures.CreateList(items), (SelectedItem as ChoiceItem)?.Key ?? -1, key => items.FirstOrDefault(i => i.Key == key)?.KeyText);
+            if (chosen != null) SelectedItem = items.First(i => i.Key == chosen);
         }
 
         /// <summary>Goes to the place where the selected item can be edited.</summary>
@@ -90,6 +121,7 @@ namespace HexTools.Wpf
         {
             // The button is there for all choices of a list, so that nothing moves when another one is selected.
             EditLink.SetIsShown(this, AllowEditLink && Items.OfType<ChoiceItem>().Select(i => i.List).Distinct().Any(l => l != null && EditLink.Describe(l) != null));
+            ItemPicker.SetIsShown(this, HasPicker ?? Items.OfType<ChoiceItem>().Select(i => i.List).Distinct().Any(l => l != null && ItemPictures.Find(l) != null));
             EditLink.SetHint(this, EditLink.CreateHint(SelectedItem as ChoiceItem));
             CommandManager.InvalidateRequerySuggested();
         }
@@ -134,7 +166,7 @@ namespace HexTools.Wpf
     public class HexComboBox : ChoiceBox, IFieldControl
     {
         private readonly NumberField _field = new NumberField();
-        private bool _loading;
+        private bool _loading, _writing;
 
         public HexComboBox()
         {
@@ -179,7 +211,13 @@ namespace HexTools.Wpf
         /// <summary>Raised after the field was loaded or changed.</summary>
         public event EventHandler FieldChanged;
 
-        private void OnItemsChanged(object sender, EventArgs e) => Fill();
+        private void OnItemsChanged(object sender, EventArgs e)
+        {
+            // The items cannot be replaced while a selection is still going on, so this waits until the own change is done.
+            if (_writing) Dispatcher.BeginInvoke(new Action(Fill));
+            // Details only change the names of some lists.
+            else if (sender != null || ItemSource?.Split(',').Any(l => ItemDetails.Find(l.Trim()) != null) == true) Fill();
+        }
 
         private void ShowField()
         {
@@ -210,7 +248,11 @@ namespace HexTools.Wpf
         {
             base.OnSelectionChanged(e);
             if (_loading || !(SelectedItem is ChoiceItem item)) return;
-            if (!_field.SetValue(item.Key))
+            _writing = true;
+            bool isWritten;
+            try { isWritten = _field.SetValue(item.Key); }
+            finally { _writing = false; }
+            if (!isWritten)
             {
                 FieldHost.Report(_field);
                 Fill();

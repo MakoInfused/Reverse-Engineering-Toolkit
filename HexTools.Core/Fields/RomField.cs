@@ -59,7 +59,10 @@ namespace HexTools.Core
 
         protected abstract void ReadValue();
 
-        /// <summary>Writes and reloads. Returns false, with <see cref="Error"/> set, when the bytes do not fit.</summary>
+        /// <summary>
+        /// Returns false, with <see cref="Error"/> set, when the bytes do not fit. Fields set their value before this and take it back
+        /// when it fails, because everything which follows the changes of the ROM looks at the value while this runs.
+        /// </summary>
         protected bool WriteBytes(int address, byte[] bytes)
         {
             try
@@ -95,9 +98,11 @@ namespace HexTools.Core
             if (!IsAvailable) return false;
             value = Math.Max(Minimum, Math.Min(EffectiveMaximum, value));
             if (value == Value) return true;
-            if (!WriteBytes(Address, HexConvert.WriteNumber(value, Length, Endian))) return false;
+            long before = Value;
             Value = value;
-            return true;
+            if (WriteBytes(Address, HexConvert.WriteNumber(value, Length, Endian))) return true;
+            Value = before;
+            return false;
         }
     }
 
@@ -166,10 +171,11 @@ namespace HexTools.Core
         public bool Set(int flag, bool on)
         {
             if (!IsAvailable) return false;
-            byte value = (byte)(on ? Value | 0x80 >> flag : Value & ~(0x80 >> flag));
-            if (!WriteBytes(Address, new[] { value })) return false;
-            Value = value;
-            return true;
+            byte before = Value;
+            Value = (byte)(on ? Value | 0x80 >> flag : Value & ~(0x80 >> flag));
+            if (WriteBytes(Address, new[] { Value })) return true;
+            Value = before;
+            return false;
         }
     }
 
@@ -194,9 +200,11 @@ namespace HexTools.Core
             if (!IsAvailable) return false;
             byte value = Rom.Read(Address, 1)[0];
             value = (byte)(on ? value | _mask : value & ~_mask);
-            if (!WriteBytes(Address, new[] { value })) return false;
+            bool before = Value;
             Value = on;
-            return true;
+            if (WriteBytes(Address, new[] { value })) return true;
+            Value = before;
+            return false;
         }
     }
 
@@ -211,9 +219,11 @@ namespace HexTools.Core
         {
             if (!IsAvailable) return false;
             ushort snes = color.ToSnes();
-            if (!WriteBytes(Address, HexConvert.WriteNumber(snes, 2, Endian.Little))) return false;
+            var before = Value;
             Value = Rgb.FromSnes(snes);
-            return true;
+            if (WriteBytes(Address, HexConvert.WriteNumber(snes, 2, Endian.Little))) return true;
+            Value = before;
+            return false;
         }
     }
 }

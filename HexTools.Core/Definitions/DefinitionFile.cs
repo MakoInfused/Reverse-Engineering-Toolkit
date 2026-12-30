@@ -33,6 +33,7 @@ namespace HexTools.Core
         public int TableOffset => HexConvert.ToInt(_data.Table?.Offset);
         public event EventHandler Changed;
         public Func<int, int?> FindMoved { get; set; }
+        public Func<int, int, bool> IsOutdated { get; set; }
 
         /// <summary>Reads the file again, for example after it was edited in a text editor.</summary>
         public void Reload()
@@ -72,9 +73,9 @@ namespace HexTools.Core
 
         public void RefreshMoved()
         {
-            var before = _data.List.Select(i => i.MovedTo).ToList();
+            var before = _data.List.Select(i => i.Address).ToList();
             Follow();
-            if (!before.SequenceEqual(_data.List.Select(i => i.MovedTo))) Refresh();
+            if (!before.SequenceEqual(_data.List.Select(i => i.Address))) Refresh();
         }
 
         private void Follow()
@@ -85,12 +86,16 @@ namespace HexTools.Core
             {
                 var item = _data.List[i];
                 item.MovedTo = item.Offset == null ? null : FindMoved(HexConvert.ToInt(item.Offset));
-                if (item.MovedTo != null || item.Offset == null || i >= defaults.Count || defaults[i].Name != item.Name || defaults[i].Offset == null) continue;
+                if (item.MovedTo != null || item.Offset == null || i >= defaults.Count || defaults[i].Offset == null) continue;
+                // A renamed entry is still the same one when the list was not changed otherwise.
+                if (defaults[i].Name != item.Name && (defaults.Count != _data.List.Count || _data.List.Any(d => d.Offset == defaults[i].Offset))) continue;
                 // Older versions wrote the new address into the list, where it is wrong for every other ROM.
                 int original = HexConvert.ToInt(defaults[i].Offset), address = HexConvert.ToInt(item.Offset);
-                if (original == address || FindMoved(original) != address) continue;
+                int? moved = FindMoved(original);
+                // The data can have been moved again since then.
+                if (original == address || moved != address && IsOutdated?.Invoke(original, address) != true) continue;
                 item.Offset = defaults[i].Offset;
-                item.MovedTo = address;
+                item.MovedTo = moved;
             }
         }
 

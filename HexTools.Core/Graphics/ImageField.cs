@@ -59,6 +59,12 @@ namespace HexTools.Core
         /// </summary>
         public Func<int, int, string> Protection { get; set; }
 
+        /// <summary>
+        /// Stores changed tiles in another way than in their old place. Gets the tiles without compression, for graphics which are a single block.
+        /// An <see cref="InvalidOperationException"/> says why it is not possible.
+        /// </summary>
+        public Action<byte[]> Store { get; set; }
+
         /// <summary>Height of the tile sheet in pixels.</summary>
         public int SheetHeight { get; set; } = 16;
         private int _height;
@@ -197,6 +203,15 @@ namespace HexTools.Core
                 {
                     Error = reason;
                     return false;
+                }
+                if (Store != null && _blocks.Count == 1)
+                {
+                    try { return Finish(() => Store(data)); }
+                    catch (InvalidOperationException ex)
+                    {
+                        Error = ex.Message;
+                        return false;
+                    }
                 }
                 var packed = Compression.Compress(data);
                 if (packed.Length > block.CompressedLength)

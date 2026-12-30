@@ -28,6 +28,8 @@ namespace HexTools.Core
             return text.ToString();
         }
 
+        public static string ToHexString(byte[] bytes, string separator) => string.Join(separator, bytes.Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
+
         public static byte[] FromHexString(string text)
         {
             text = new string(text.Where(c => !char.IsWhiteSpace(c)).ToArray());

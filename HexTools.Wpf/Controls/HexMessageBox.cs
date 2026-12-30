@@ -17,10 +17,13 @@ namespace HexTools.Wpf
         private readonly Image _image = new Image { Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         private readonly TextBlock _label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
         private readonly TextBlock _hint = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
-        private readonly Button _previous = new Button { Content = "Previous" };
-        private readonly Button _next = new Button { Content = "Next" };
+        private readonly Button _previous = new Button { Content = "Previous", ToolTip = "Shows the part of the text before this one" };
+        private readonly Button _next = new Button { Content = "Next", ToolTip = "Shows the part of the text which comes after a button is pressed" };
         private IReadOnlyList<MessagePage> _pages = new MessagePage[0];
         private int _page;
+
+        /// <summary>The tooltip of a tab itself would also be shown for everything on its page.</summary>
+        private static TextBlock Title(string text, string toolTip) => new TextBlock { Text = text, ToolTip = toolTip };
 
         public HexMessageBox()
         {
@@ -46,9 +49,10 @@ namespace HexTools.Wpf
             var pages = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children = { _previous, _label, _next } };
             // As wide as there is room, but never wider than this. The search box should not move while the list gets shorter.
             var symbols = new Grid { ColumnDefinitions = { new ColumnDefinition { MaxWidth = 640 } }, Children = { Symbols } };
-            Items.Add(new TabItem { Header = "Text", Content = new StackPanel { Children = { TextBox, symbols } } });
-            Items.Add(new TabItem { Header = "Preview", Content = new StackPanel { Children = { _image, pages, _hint } } });
-            SelectedIndex = 0;
+            Items.Add(new TabItem { Header = Title("Text", "The text with its codes, to change it"), Content = new StackPanel { Children = { TextBox, symbols } } });
+            Items.Add(new TabItem { Header = Title("Preview", "The text in the window of the game"), Content = new StackPanel { Children = { _image, pages, _hint } } });
+            // Texts are read more often than changed.
+            SelectedIndex = 1;
 
             Symbols.Source = () => Renderer == null || !RomDocument.Current.IsOpen ? new MessageSymbol[0]
                 // The code for the end of the text cannot be inside of it.

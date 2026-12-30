@@ -48,6 +48,9 @@ namespace HexTools.Core
         /// <summary>Gets an address of the list and returns the one for the open ROM, or null when it is the same.</summary>
         Func<int, int?> FindMoved { get; set; }
 
+        /// <summary>Gets the standard address of an entry and the one it has in the list instead. Returns true when the second one is left over from another ROM, so that the standard address is right.</summary>
+        Func<int, int, bool> IsOutdated { get; set; }
+
         /// <summary>Asks <see cref="FindMoved"/> again for every item.</summary>
         void RefreshMoved();
 

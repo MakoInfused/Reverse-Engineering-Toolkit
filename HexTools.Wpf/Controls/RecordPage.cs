@@ -13,10 +13,10 @@ namespace HexTools.Wpf
 {
     public sealed class RecordItem
     {
-        public RecordItem(SourceItem item)
+        public RecordItem(SourceItem item, string list = null)
         {
             Index = item.Index;
-            Name = item.Name;
+            Name = ItemDetails.Describe(list, item);
             IsEnabled = item.Enabled;
         }
 
@@ -36,6 +36,27 @@ namespace HexTools.Wpf
     [TemplatePart(Name = "PART_Address", Type = typeof(NumberBox))]
     public class RecordPage : ContentControl, IRecordSelector
     {
+        /// <summary>
+        /// For lists whose entries are more than a name and an address, for example because they are in the ROM. The page adds and removes them itself.
+        /// Everything else works as in the other lists. There is no address to change.
+        /// </summary>
+        public sealed class ListEditor
+        {
+            /// <summary>Adds an entry in front of this one, or at the end.</summary>
+            public Action<int> Insert { get; set; }
+            public Action<int> Remove { get; set; }
+
+            /// <summary>Sets the number of entries.</summary>
+            public Action<int> Resize { get; set; }
+
+            /// <summary>What happens when the whole list is reset.</summary>
+            public string ResetMessage { get; set; }
+        }
+
+        private static readonly DependencyPropertyKey HasEditorPropertyKey =
+            DependencyProperty.RegisterReadOnly(nameof(HasEditor), typeof(bool), typeof(RecordPage), new PropertyMetadata(false));
+        public static readonly DependencyProperty HasEditorProperty = HasEditorPropertyKey.DependencyProperty;
+
         public static readonly RoutedUICommand Rename = Command("Rename", Key.F2);
         public static readonly RoutedUICommand Insert = Command("Insert before", Key.Insert);
         public static readonly RoutedUICommand Append = Command("Add at the end");
@@ -58,6 +79,9 @@ namespace HexTools.Wpf
         public static readonly DependencyProperty CanEditListProperty =
             DependencyProperty.Register(nameof(CanEditList), typeof(bool), typeof(RecordPage), new PropertyMetadata(false));
 
+        public static readonly DependencyProperty IsContentScrolledProperty =
+            DependencyProperty.Register(nameof(IsContentScrolled), typeof(bool), typeof(RecordPage), new PropertyMetadata(true));
+
         private ListBox _list;
         private TextBox _filter;
         private NumberBox _address;
@@ -74,9 +98,9 @@ namespace HexTools.Wpf
         public RecordPage()
         {
             Bind(Rename, () => RenameSelected());
-            Bind(Insert, () => Edit(f => f.Insert(_selected), _selected));
-            Bind(Append, () => Edit(f => f.Insert(f.Items.Count), int.MaxValue), needsSelection: false);
-            Bind(Delete, () => Edit(f => f.Remove(_selected), _selected));
+            Bind(Insert, () => { if (_editor != null) _editor.Insert(_selected); else Edit(f => f.Insert(_selected), _selected); });
+            Bind(Append, () => { if (_editor != null) _editor.Insert(_source.Items.Count); else Edit(f => f.Insert(f.Items.Count), int.MaxValue); }, needsSelection: false);
+            Bind(Delete, () => { if (_editor != null) _editor.Remove(_selected); else Edit(f => f.Remove(_selected), _selected); });
             Bind(ResetItem, () => Edit(f =>
             {
                 if (!f.ResetItem(_selected)) FieldHost.Report(RecordName, "This item is not part of the default list.");
@@ -87,34 +111,62 @@ namespace HexTools.Wpf
             Bind(MoveBottom, () => MoveTo(int.MaxValue));
             Bind(ResetAll, () =>
             {
-                if (Dialog.Confirm(this, "Reset the list?", "Every change to the names and addresses in this list will be lost.", "Reset"))
+                if (Dialog.Confirm(this, "Reset the list?", _editor?.ResetMessage ?? "Every change to the names and addresses in this list will be lost.", "Reset"))
                     Edit(f => f.ResetAll(), _selected);
             }, needsSelection: false);
             Bind(ResizeList, () =>
             {
                 long? count = InputDialog.AskNumber(this, "Number of items", "Items are added or removed at the end of the list.", _source.Items.Count, 1, 4096);
-                if (count.HasValue) Edit(f => f.Resize((int)count.Value), _selected);
+                if (count.HasValue && _editor != null) _editor.Resize((int)count.Value);
+                else if (count.HasValue) Edit(f => f.Resize((int)count.Value), _selected);
             }, needsSelection: false);
 
             Loaded += (s, e) =>
             {
                 Attach();
                 if (_source != null) _source.Changed += OnSourceChanged;
+                ItemDetails.Changed += OnDetailsChanged;
+                // They can have changed while another page was shown.
+                if (ItemDetails.Find(ItemSource) != null) FillList();
             };
             Unloaded += (s, e) =>
             {
                 if (_source != null) _source.Changed -= OnSourceChanged;
+                ItemDetails.Changed -= OnDetailsChanged;
             };
         }
 
         /// <summary>Name of the list in the <see cref="DefinitionCatalog"/>.</summary>
         public string ItemSource { get; set; }
 
+        /// <summary>Leaves items out of the list, which can be edited better in another place. They keep their numbers.</summary>
+        public Func<int, bool> IsShown { get; set; }
+
         /// <summary>Allows renaming, reordering and changing the addresses. Needs a definition file.</summary>
         public bool CanEditList
         {
             get => (bool)GetValue(CanEditListProperty);
             set => SetValue(CanEditListProperty, value);
+        }
+
+        /// <summary>Adds and removes the entries. Null when the definition file does it.</summary>
+        public ListEditor Editor
+        {
+            get => _editor;
+            set
+            {
+                _editor = value;
+                SetValue(HasEditorPropertyKey, value != null);
+            }
+        }
+        private ListEditor _editor;
+        public bool HasEditor => (bool)GetValue(HasEditorProperty);
+
+        /// <summary>Set to false for content which fills the page and scrolls by itself.</summary>
+        public bool IsContentScrolled
+        {
+            get => (bool)GetValue(IsContentScrolledProperty);
+            set => SetValue(IsContentScrolledProperty, value);
         }
 
         public event EventHandler SelectionChanged;
@@ -174,6 +226,11 @@ namespace HexTools.Wpf
             if (_selected < 0) Select(0);
         }
 
+        private void OnDetailsChanged(object sender, EventArgs e)
+        {
+            if (ItemDetails.Find(ItemSource) != null) FillList();
+        }
+
         private void OnSourceChanged(object sender, EventArgs e)
         {
             int selected = Math.Min(_selected, _source.Items.Count - 1);
@@ -187,7 +244,7 @@ namespace HexTools.Wpf
             if (_list == null || _source == null) return;
             string filter = _filter?.Text.Trim() ?? "";
             _filling = true;
-            _list.ItemsSource = _source.Items.Select(i => new RecordItem(i))
+            _list.ItemsSource = _source.Items.Where(i => IsShown?.Invoke(i.Index) != false).Select(i => new RecordItem(i, ItemSource))
                 .Where(i => filter.Length == 0 || i.ToString().IndexOf(filter, StringComparison.CurrentCultureIgnoreCase) >= 0).ToList();
             _filling = false;
             SyncList();

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -17,6 +18,9 @@ namespace HexTools.Wpf
     public sealed class HexTableColumn
     {
         public string Header { get; set; } = "";
+
+        /// <summary>Explains the column. Shown for its header.</summary>
+        public string ToolTip { get; set; }
         public DataGridLength Width { get; set; } = DataGridLength.Auto;
         [TypeConverter(typeof(HexIntConverter))] public int Offset { get; set; }
         public int Length { get; set; } = 1;
@@ -34,6 +38,38 @@ namespace HexTools.Wpf
         public string NullKey { get; set; }
     }
 
+    /// <summary>Something to know about a row of a <see cref="HexTable"/>, shown behind its values.</summary>
+    public sealed class HexRowNote
+    {
+        public string Text { get; set; }
+
+        /// <summary>The row cannot be changed until the user unlocks it with a button.</summary>
+        public bool IsLocked { get; set; }
+
+        /// <summary>
+        /// Goes to where the values of the row are edited. The button for editing next to a choice does this when there is nothing to edit for the choice itself.
+        /// </summary>
+        public Action OpenLink { get; set; }
+        public string LinkHint { get; set; }
+
+        /// <summary>The tooltip of that button. It should say what the user has to know before.</summary>
+        public string UnlockHint { get; set; }
+    }
+
+    public sealed class HexTableEditEventArgs : CancelEventArgs
+    {
+        internal HexTableEditEventArgs(int row, int column, long value)
+        {
+            Row = row;
+            Column = column;
+            Value = value;
+        }
+
+        public int Row { get; }
+        public int Column { get; }
+        public long Value { get; }
+    }
+
     /// <summary>What a row of a <see cref="HexTable"/> binds to.</summary>
     public sealed class HexTableRow
     {
@@ -47,6 +83,11 @@ namespace HexTools.Wpf
         }
 
         public int Number => _row.Number;
+        public HexRowNote Note { get; internal set; }
+        public string NoteText => Note?.Text;
+        public Visibility LockVisibility => Note?.IsLocked == true ? Visibility.Visible : Visibility.Collapsed;
+        public string UnlockHint => Note?.UnlockHint;
+        public double ValueOpacity => Note?.IsLocked == true ? 0.45 : 1;
         internal int Index => _row.Index;
         public string this[int column] => _table.FormatCell(_row, column);
         public object GetKey(int column) => _row[column];
@@ -121,6 +162,9 @@ namespace HexTools.Wpf
         /// <summary>Title of the column with the row numbers, or empty to hide it.</summary>
         public string NumberHeader { get; set; } = "";
 
+        /// <summary>The tooltip of that column.</summary>
+        public string NumberHint { get; set; }
+
         public Collection<HexTableColumn> Fields { get; } = new Collection<HexTableColumn>();
 
         /// <summary>Set to false to block edits without disabling scrolling.</summary>
@@ -128,6 +172,21 @@ namespace HexTools.Wpf
         {
             get => !IsReadOnly;
             set => IsReadOnly = !value;
+        }
+
+        /// <summary>Set this before the table is shown to have a column with notes. Gets the index of a row.</summary>
+        public Func<int, HexRowNote> DescribeRow { get; set; }
+
+        /// <summary>Raised when the user unlocks a row, with its index. <see cref="DescribeRow"/> is asked again afterwards.</summary>
+        public event Action<int> Unlocked;
+
+        /// <summary>Raised before a value of the user is written, which can still be cancelled.</summary>
+        public event EventHandler<HexTableEditEventArgs> Entering;
+
+        protected override void OnBeginningEdit(DataGridBeginningEditEventArgs e)
+        {
+            if (e.Row.Item is HexTableRow row && row.Note?.IsLocked == true) e.Cancel = true;
+            base.OnBeginningEdit(e);
         }
 
         internal string FormatCell(TableRow row, int column)
@@ -142,15 +201,23 @@ namespace HexTools.Wpf
             ? value.ToString("X" + field.Length * 2, CultureInfo.InvariantCulture)
             : value.ToString("N0", CultureInfo.CurrentCulture);
 
+        private Style CreateHeaderStyle(string hint)
+        {
+            if (string.IsNullOrEmpty(hint)) return null;
+            var style = new Style(typeof(DataGridColumnHeader), TryFindResource("Hex.ColumnHeader") as Style);
+            style.Setters.Add(new Setter(ToolTipProperty, hint));
+            return style;
+        }
+
         private void Build()
         {
-            if (_built && _choices.Count == Fields.Count) return;
+            if (_built && _choices.Count == Fields.Count && Columns.OfType<NoteColumn>().Any() == (DescribeRow != null)) return;
             _built = true;
             Columns.Clear();
             _field.Columns.Clear();
             _choices.Clear();
             if (NumberHeader.Length > 0)
-                Columns.Add(new DataGridTextColumn { Header = NumberHeader, Binding = new Binding(nameof(HexTableRow.Number)) { Mode = BindingMode.OneWay }, IsReadOnly = true, ElementStyle = TryFindResource("Hex.CellText") as Style });
+                Columns.Add(new DataGridTextColumn { Header = NumberHeader, HeaderStyle = CreateHeaderStyle(NumberHint), Binding = new Binding(nameof(HexTableRow.Number)) { Mode = BindingMode.OneWay }, IsReadOnly = true, ElementStyle = TryFindResource("Hex.CellText") as Style });
             for (int i = 0; i < Fields.Count; i++)
             {
                 var field = Fields[i];
@@ -164,8 +231,11 @@ namespace HexTools.Wpf
                     LastRowIsTotal = field.LastRowIsTotal
                 });
                 _choices.Add(null);
-                Columns.Add(new CellColumn(this, i) { Header = field.Header, Width = field.Width });
+                var column = new CellColumn(this, i) { Header = field.Header, Width = field.Width };
+                column.HeaderStyle = CreateHeaderStyle(field.ToolTip);
+                Columns.Add(column);
             }
+            if (DescribeRow != null) Columns.Add(new NoteColumn(this) { Header = "", IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         }
 
         protected override void OnInitialized(EventArgs e)
@@ -183,7 +253,7 @@ namespace HexTools.Wpf
                     : Choices.Create(field.ItemSource, AddressFormat.Index, field.Length * 2, string.IsNullOrEmpty(field.NullKey) ? (long?)null : HexConvert.ToInt(field.NullKey));
             }
 
-            ItemsSource = _field.Rows.Select(r => new HexTableRow(this, r)).ToList();
+            ItemsSource = _field.Rows.Select(r => new HexTableRow(this, r) { Note = DescribeRow?.Invoke(r.Index) }).ToList();
             IsEnabled = _field.IsAvailable && !_field.IsDisabled;
             if (_field.FirstRow > 0 && _field.FirstRow < Items.Count && !_editing)
                 ScrollIntoView(Items[_field.FirstRow]);
@@ -193,6 +263,9 @@ namespace HexTools.Wpf
 
         internal void Enter(int row, int column, long value)
         {
+            var entering = new HexTableEditEventArgs(row, column, value);
+            Entering?.Invoke(this, entering);
+            if (entering.Cancel) return;
             _editing = true;
             try
             {
@@ -200,7 +273,7 @@ namespace HexTools.Wpf
                 {
                     if (row < Items.Count && column < Columns.Count)
                     {
-                        CurrentCell = new DataGridCellInfo(Items[row], Columns[column + Columns.Count - Fields.Count]);
+                        CurrentCell = new DataGridCellInfo(Items[row], Columns.OfType<CellColumn>().ElementAt(column));
                         SelectedCells.Clear();
                         SelectedCells.Add(CurrentCell);
                         ScrollIntoView(Items[row]);
@@ -222,6 +295,33 @@ namespace HexTools.Wpf
             base.OnPreviewKeyDown(e);
         }
 
+        private sealed class NoteColumn : DataGridColumn
+        {
+            private readonly HexTable _table;
+            public NoteColumn(HexTable table) => _table = table;
+
+            protected override FrameworkElement GenerateElement(DataGridCell cell, object dataItem)
+            {
+                var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 4, 10, 4) };
+                text.SetResourceReference(TextBlock.ForegroundProperty, "Hex.TextMuted");
+                text.SetBinding(TextBlock.TextProperty, new Binding(nameof(HexTableRow.NoteText)) { Mode = BindingMode.OneWay });
+                var button = new Button { Content = "Unlock", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(10, 2, 0, 2), VerticalAlignment = VerticalAlignment.Center };
+                button.SetBinding(UIElement.VisibilityProperty, new Binding(nameof(HexTableRow.LockVisibility)) { Mode = BindingMode.OneWay });
+                button.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(HexTableRow.UnlockHint)) { Mode = BindingMode.OneWay });
+                ToolTipService.SetShowDuration(button, 60000);
+                button.Click += (s, e) =>
+                {
+                    if (!(button.DataContext is HexTableRow row)) return;
+                    _table.Unlocked?.Invoke(row.Index);
+                    _table.ShowField(true);
+                };
+                DockPanel.SetDock(button, Dock.Left);
+                return new DockPanel { Children = { button, text } };
+            }
+
+            protected override FrameworkElement GenerateEditingElement(DataGridCell cell, object dataItem) => GenerateElement(cell, dataItem);
+        }
+
         /// <summary>A column which shows text and edits with a number box or a drop-down.</summary>
         private sealed class CellColumn : DataGridColumn
         {
@@ -241,6 +341,7 @@ namespace HexTools.Wpf
                 var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 5, 10, 5) };
                 // Has to be a binding: the grid reuses its cells for other rows while scrolling, without calling this again.
                 text.SetBinding(TextBlock.TextProperty, new Binding($"[{_index}]") { Mode = BindingMode.OneWay });
+                if (_table.DescribeRow != null) text.SetBinding(UIElement.OpacityProperty, new Binding(nameof(HexTableRow.ValueOpacity)) { Mode = BindingMode.OneWay });
                 return _table._choices[_index]?.Any(c => EditLink.FindPlace(c) != null) == true ? AddEditLink(text) : text;
             }
 
@@ -254,11 +355,17 @@ namespace HexTools.Wpf
                 void Show()
                 {
                     var item = Find();
-                    button.Visibility = EditLink.FindPlace(item) == null ? Visibility.Hidden : Visibility.Visible;
-                    button.ToolTip = EditLink.CreateHint(item);
+                    bool hasPlace = EditLink.FindPlace(item) != null;
+                    var note = (button.DataContext as HexTableRow)?.Note;
+                    button.Visibility = hasPlace || note?.OpenLink != null ? Visibility.Visible : Visibility.Hidden;
+                    button.ToolTip = hasPlace ? EditLink.CreateHint(item) : note?.LinkHint;
                 }
                 button.DataContextChanged += (s, e) => Show();
-                button.Click += (s, e) => { if (Find() is ChoiceItem item && EditLink.FindPlace(item) != null) EditLink.Open(item.List, item.Index); };
+                button.Click += (s, e) =>
+                {
+                    if (Find() is ChoiceItem item && EditLink.FindPlace(item) != null) EditLink.Open(item.List, item.Index);
+                    else (button.DataContext as HexTableRow)?.Note?.OpenLink?.Invoke();
+                };
                 DockPanel.SetDock(button, Dock.Right);
                 return new DockPanel { Children = { button, text } };
             }
@@ -301,7 +408,11 @@ namespace HexTools.Wpf
                 }
                 var box = (ComboBox)editingElement;
                 box.Focus();
-                box.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => box.IsDropDownOpen = true));
+                var text = (editingEventArgs as TextCompositionEventArgs)?.Text;
+                box.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                {
+                    if (!DropDownSearch.Type(box, text)) box.IsDropDownOpen = true;
+                }));
                 return (box.SelectedItem as ChoiceItem)?.Key;
             }
 
