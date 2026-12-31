@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace HexTools.Core
 {
@@ -26,17 +27,51 @@ namespace HexTools.Core
         public IndexedImage Clone() => new IndexedImage(Width, Height, (byte[])Pixels.Clone());
     }
 
-    /// <summary>SNES planar 8x8 tiles, laid out 16 tiles wide.</summary>
+    /// <summary>8x8 tiles of the SNES and the NES, laid out 16 tiles wide.</summary>
     public static class TileCodec
     {
         public const int SheetWidth = 128;
         private const int TilesPerRow = SheetWidth / 8;
 
-        public static int BytesPerTile(TileEncoding encoding) =>
-            encoding == TileEncoding.Planar2Bpp ? 16 : encoding == TileEncoding.Planar4Bpp ? 32 : 64;
+        /// <summary>All encodings with their names, the ones with few colors first.</summary>
+        public static IReadOnlyList<KeyValuePair<TileEncoding, string>> Names { get; } = new[]
+        {
+            Name(TileEncoding.Planar1Bpp, "1 bit per pixel"), Name(TileEncoding.Planar2Bpp, "2 bits per pixel"), Name(TileEncoding.Planar2BppNes, "2 bits per pixel, NES"),
+            Name(TileEncoding.Planar3Bpp, "3 bits per pixel"), Name(TileEncoding.Planar4Bpp, "4 bits per pixel"), Name(TileEncoding.Planar8Bpp, "8 bits per pixel"),
+            Name(TileEncoding.None, "1 byte per pixel (Mode 7)")
+        };
 
-        public static int Colors(TileEncoding encoding) =>
-            encoding == TileEncoding.Planar2Bpp ? 4 : encoding == TileEncoding.Planar4Bpp ? 16 : 256;
+        private static KeyValuePair<TileEncoding, string> Name(TileEncoding encoding, string name) => new KeyValuePair<TileEncoding, string>(encoding, name);
+
+        private static int Planes(TileEncoding encoding)
+        {
+            switch (encoding)
+            {
+                case TileEncoding.Planar1Bpp: return 1;
+                case TileEncoding.Planar2Bpp:
+                case TileEncoding.Planar2BppNes: return 2;
+                case TileEncoding.Planar3Bpp: return 3;
+                case TileEncoding.Planar4Bpp: return 4;
+                default: return 8;
+            }
+        }
+
+        public static int BytesPerTile(TileEncoding encoding) => Planes(encoding) * 8;
+
+        public static int Colors(TileEncoding encoding) => 1 << Planes(encoding);
+
+        /// <summary>The byte of a tile which has this row of a plane.</summary>
+        private static int PlaneByte(TileEncoding encoding, int plane, int y) =>
+            encoding == TileEncoding.Planar1Bpp || encoding == TileEncoding.Planar2BppNes ? plane * 8 + y
+            : encoding == TileEncoding.Planar3Bpp && plane == 2 ? 16 + y
+            : plane / 2 * 16 + y * 2 + plane % 2;
+
+        /// <summary>The first byte of the data which has something of a pixel of the sheet.</summary>
+        public static int FindByte(int x, int y, TileEncoding encoding) =>
+            FindTile(x, y, encoding) + (encoding == TileEncoding.None ? y % 8 * 8 + x % 8 : PlaneByte(encoding, 0, y % 8));
+
+        /// <summary>The start of the tile at this pixel of the sheet.</summary>
+        public static int FindTile(int x, int y, TileEncoding encoding) => (y / 8 * TilesPerRow + x / 8) * BytesPerTile(encoding);
 
         public static IndexedImage Decode(byte[] data, int height, TileEncoding encoding)
         {
@@ -56,10 +91,8 @@ namespace HexTools.Core
         private static byte GetPixel(byte[] data, int tile, int x, int y, TileEncoding encoding)
         {
             if (encoding == TileEncoding.None) return data[tile + y * 8 + x];
-            int shift = 7 - x, row = tile + y * 2;
-            int pixel = data[row] >> shift & 1 | (data[row + 1] >> shift & 1) << 1;
-            if (encoding == TileEncoding.Planar4Bpp)
-                pixel |= (data[row + 16] >> shift & 1) << 2 | (data[row + 17] >> shift & 1) << 3;
+            int shift = 7 - x, pixel = 0;
+            for (int plane = Planes(encoding) - 1; plane >= 0; plane--) pixel = pixel << 1 | data[tile + PlaneByte(encoding, plane, y)] >> shift & 1;
             return (byte)pixel;
         }
 
@@ -81,12 +114,8 @@ namespace HexTools.Core
                             data[tile * size + y * 8 + x] = (byte)pixel;
                             continue;
                         }
-                        int shift = 7 - x, at = tile * size + y * 2;
-                        data[at] |= (byte)((pixel & 1) << shift);
-                        data[at + 1] |= (byte)((pixel >> 1 & 1) << shift);
-                        if (encoding != TileEncoding.Planar4Bpp) continue;
-                        data[at + 16] |= (byte)((pixel >> 2 & 1) << shift);
-                        data[at + 17] |= (byte)((pixel >> 3 & 1) << shift);
+                        for (int plane = 0; plane < Planes(encoding); plane++)
+                            data[tile * size + PlaneByte(encoding, plane, y)] |= (byte)((pixel >> plane & 1) << 7 - x);
                     }
                 }
             return data;

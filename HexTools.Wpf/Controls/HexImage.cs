@@ -97,6 +97,9 @@ namespace HexTools.Wpf
         /// <summary>Returns the name which is suggested for an exported image, without the extension.</summary>
         public Func<string> ExportName { get; set; }
 
+        /// <summary>Raised when the user has chosen another place to start at, with a right click on the picture. Without a handler there is no such menu.</summary>
+        public event EventHandler<int> OffsetPicked;
+
         /// <summary>Raised when an imported image does not fit into the space of the original.</summary>
         public event EventHandler<ImageConflictEventArgs> ImportConflict;
 
@@ -104,9 +107,36 @@ namespace HexTools.Wpf
         {
             base.OnApplyTemplate();
             _image = GetTemplateChild("PART_Image") as Image;
+            if (_image != null)
+                _image.MouseRightButtonUp += (s, e) =>
+                {
+                    var point = e.GetPosition(_image);
+                    if (CreateMenu((int)(point.X / Zoom), (int)(point.Y / Zoom)) is ContextMenu menu) menu.IsOpen = e.Handled = true;
+                };
             if (GetTemplateChild("PART_Import") is ButtonBase import) import.Click += (s, e) => Import();
             if (GetTemplateChild("PART_Export") is ButtonBase export) export.Click += (s, e) => Export();
             ShowField();
+        }
+
+        /// <summary>The menu for a pixel of the picture, or null when there is nothing to choose.</summary>
+        public ContextMenu CreateMenu(int x, int y)
+        {
+            if (OffsetPicked == null) return null;
+            var menu = new ContextMenu { PlacementTarget = _image };
+            void AddOffset(string text, string hint, int offset)
+            {
+                if (offset < 0) return;
+                var item = new MenuItem { Header = $"{text} ({HexConvert.ToAddress(offset)})", ToolTip = hint, IsEnabled = offset != Offset };
+                item.Click += (s, e) => OffsetPicked?.Invoke(this, offset);
+                menu.Items.Add(item);
+            }
+            if (_field.Compression != null) AddOffset("Start at this block", "The compressed block with this pixel becomes the first one", _field.FindOffset(x, y, true));
+            else
+            {
+                AddOffset("Start at this pixel", "The row with this pixel becomes the first one of the first tile. This also helps when the tiles look shifted.", _field.FindOffset(x, y, false));
+                AddOffset("Start at this tile", "This tile becomes the first one", _field.FindOffset(x, y, true));
+            }
+            return menu.Items.Count > 0 ? menu : null;
         }
 
         public void Reload()

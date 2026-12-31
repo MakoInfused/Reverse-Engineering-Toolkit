@@ -82,6 +82,23 @@ namespace HexTools.Core
         /// <summary>Headerless offsets of the compressed blocks which were found.</summary>
         public IReadOnlyList<int> BlockOffsets => _blocks.Select(b => Address - Rom.HeaderSize + b.Offset).ToList();
 
+        /// <summary>
+        /// Finds what is stored at a pixel of the sheet and returns its headerless offset, or -1. With a compression, only the start of the block can be found.
+        /// </summary>
+        /// <param name="tile">Returns the start of the tile, instead of the byte with the row of the pixel.</param>
+        public int FindOffset(int x, int y, bool tile)
+        {
+            if (Sheet == null || Parts.Count > 0 || x < 0 || y < 0 || x >= Sheet.Width || y >= Sheet.Height) return -1;
+            int position = tile ? TileCodec.FindTile(x, y, Encoding) : TileCodec.FindByte(x, y, Encoding), start = Address - Rom.HeaderSize;
+            if (Compression == null) return Address + position < Rom.Length ? start + position : -1;
+            foreach (var block in _blocks)
+            {
+                if (position < block.Data.Length) return start + block.Offset;
+                position -= block.Data.Length;
+            }
+            return -1;
+        }
+
         protected override void ReadValue()
         {
             _blocks.Clear();

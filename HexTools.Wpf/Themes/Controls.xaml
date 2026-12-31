@@ -791,8 +791,8 @@
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button x:Name="PART_Import" Content="Import…" ToolTip="Reads the colors from a palette file or a picture" />
-                                <Button x:Name="PART_Export" Content="Export…" Margin="8,0,0,0" ToolTip="Saves the colors as a file" />
+                                <Button x:Name="PART_Import" Content="Import…" ToolTip="Replaces the graphics with a picture. It needs the same size and colors." />
+                                <Button x:Name="PART_Export" Content="Export…" Margin="8,0,0,0" ToolTip="Saves the graphics as a picture" />
                             </StackPanel>
                             <TextBlock Text="{TemplateBinding Header}" Style="{StaticResource Hex.Section}" Margin="0" VerticalAlignment="Center" />
                         </DockPanel>

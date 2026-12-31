@@ -36,4 +36,19 @@ namespace HexTools.Core
         /// <summary>Compresses tiles to one block.</summary>
         byte[] Compress(byte[] tiles);
     }
+
+    /// <summary>The compressions which can be chosen where somebody looks for graphics. The program adds the ones of its game.</summary>
+    public static class TileCompressions
+    {
+        private static readonly List<KeyValuePair<string, ITileCompression>> Items = new List<KeyValuePair<string, ITileCompression>> { new KeyValuePair<string, ITileCompression>("None", null) };
+
+        /// <summary>By name. The first one is null and stands for graphics without compression.</summary>
+        public static IReadOnlyList<KeyValuePair<string, ITileCompression>> All => Items;
+
+        public static void Register(string name, ITileCompression compression)
+        {
+            Items.RemoveAll(i => i.Key == name);
+            Items.Add(new KeyValuePair<string, ITileCompression>(name, compression));
+        }
+    }
 }
