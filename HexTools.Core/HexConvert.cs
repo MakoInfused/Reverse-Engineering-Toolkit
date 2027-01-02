@@ -60,20 +60,14 @@ namespace HexTools.Core
 
         public static long MaxValue(int length) => length >= 8 ? long.MaxValue : (1L << (8 * length)) - 1;
 
-        /// <summary>Headerless PC offset to a LoROM address.</summary>
-        public static int PcToSnes(int offset) => ((offset & 0x7F8000) << 1) + 0x8000 + (offset & 0x7FFF);
-
-        /// <summary>LoROM address to a headerless PC offset. RAM and reserved addresses return 0.</summary>
-        public static int SnesToPc(int address) =>
-            (address & 0xFFFF) < 0x8000 ? 0 : ((address & 0x7F0000) >> 1) + (address & 0x7FFF);
-
-        public static int ConvertAddress(int offset, AddressFormat format, int index)
+        /// <param name="layout">Only needed for addresses of the console.</param>
+        public static int ConvertAddress(int offset, AddressFormat format, int index, BankLayout layout)
         {
             switch (format)
             {
                 case AddressFormat.Index: return index;
-                case AddressFormat.PC: return SnesToPc(offset);
-                case AddressFormat.SnesLoRom: return PcToSnes(offset);
+                case AddressFormat.PC: return layout.FromAddress(offset);
+                case AddressFormat.Console: return layout.ToAddress(offset);
                 default: return offset;
             }
         }

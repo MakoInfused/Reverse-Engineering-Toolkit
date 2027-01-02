@@ -36,7 +36,7 @@ namespace HexTools.Core
         public int PointerLength { get; set; } = 2;
         public byte PointerBank { get; set; }
 
-        /// <summary>PC converts the pointer from LoROM; any other format uses it as it is.</summary>
+        /// <summary>PC converts the pointer with the layout of the ROM; any other format uses it as it is.</summary>
         public AddressFormat PointerFormat { get; set; } = AddressFormat.PC;
 
         /// <summary>When set, the offset comes from the "Table" of this definition file.</summary>
@@ -63,7 +63,7 @@ namespace HexTools.Core
         {
             var bytes = rom.Read(rom.HeaderSize + PointerTable + record * Stride, PointerLength);
             int address = PointerBank << (8 * PointerLength) | (int)HexConvert.ReadNumber(bytes, Endian.Little);
-            return PointerFormat == AddressFormat.PC ? HexConvert.SnesToPc(address) : address;
+            return PointerFormat == AddressFormat.PC ? rom.Layout.FromAddress(address) : address;
         }
     }
 

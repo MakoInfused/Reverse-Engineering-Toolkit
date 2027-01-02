@@ -28,12 +28,31 @@ namespace HexTools.Core
         /// <summary>Set when the file could not be read and the default is used instead.</summary>
         public string LoadError { get; private set; }
 
-        public IReadOnlyList<T> List => _data.List;
+        /// <summary>The entries of the file and the ones of the ROM.</summary>
+        public IReadOnlyList<T> List => _all;
+        private List<T> _all;
         public IReadOnlyList<SourceItem> Items => _items;
         public int TableOffset => HexConvert.ToInt(_data.Table?.Offset);
         public event EventHandler Changed;
         public Func<int, int?> FindMoved { get; set; }
         public Func<int, int, bool> IsOutdated { get; set; }
+        public int FileCount => _data.List.Count;
+
+        public IListAddition Addition
+        {
+            get => _addition;
+            set
+            {
+                if (_addition != null) _addition.Changed -= OnAdditionChanged;
+                _addition = value;
+                if (value != null) value.Changed += OnAdditionChanged;
+                Refresh();
+            }
+        }
+        private IListAddition _addition;
+
+        private void OnAdditionChanged(object sender, EventArgs e) => Refresh();
+        private bool IsInFile(int index) => index < _data.List.Count;
 
         /// <summary>Reads the file again, for example after it was edited in a text editor.</summary>
         public void Reload()
@@ -67,7 +86,8 @@ namespace HexTools.Core
         private void Refresh()
         {
             Follow();
-            _items = _data.List.Select((item, i) => new SourceItem(i, item.Name ?? "", item.Offset == null ? (int?)null : item.Address)).ToList();
+            _all = _addition == null ? _data.List : _data.List.Concat(_addition.Items.Cast<T>()).ToList();
+            _items = _all.Select((item, i) => new SourceItem(i, item.Name ?? "", item.Offset == null ? (int?)null : item.Address)).ToList();
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
@@ -102,16 +122,26 @@ namespace HexTools.Core
         /// <summary>Saves the file and tells everybody who shows it.</summary>
         public void Commit()
         {
+            string text = Serialize(_data);
+            // A file which says the same as the default would hide the one of a newer version.
+            if (Serialize(Parse(File.Exists(Path) ? File.ReadAllBytes(Path) : _default)) != text)
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
+                File.WriteAllText(Path, text, new UTF8Encoding(false));
+            }
+            _addition?.Save(_all.Skip(_data.List.Count).ToList());
+            Refresh();
+        }
+
+        private static string Serialize(DefinitionData<T> data)
+        {
             var settings = new JsonSerializerSettings();
             var text = new StringBuilder("{\r\n");
-            if (_data.Table != null) text.Append($"\t\"Table\": {{ \"Offset\": {JsonConvert.ToString(_data.Table.Offset)} }},\r\n");
+            if (data.Table != null) text.Append($"\t\"Table\": {{ \"Offset\": {JsonConvert.ToString(data.Table.Offset)} }},\r\n");
             text.Append("\t\"List\": [\r\n");
             // One item per line keeps the files easy to read and compare.
-            text.Append(string.Join(",\r\n", _data.List.Select(item => "\t\t" + OneLine(item, settings))));
-            text.Append("\r\n\t]\r\n}\r\n");
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
-            File.WriteAllText(Path, text.ToString(), new UTF8Encoding(false));
-            Refresh();
+            text.Append(string.Join(",\r\n", data.List.Select(item => "\t\t" + OneLine(item, settings))));
+            return text.Append("\r\n\t]\r\n}\r\n").ToString();
         }
 
         private static string OneLine(T item, JsonSerializerSettings settings)
@@ -127,19 +157,20 @@ namespace HexTools.Core
 
         private static T Clone(T item) => JsonConvert.DeserializeObject<T>(JsonConvert.SerializeObject(item));
 
-        public string AddressText(int index) => _data.List[index].Offset;
+        public DefinitionItem ItemAt(int index) => _all[index];
+        public string AddressText(int index) => _all[index].Offset;
 
         public bool Rename(int index, string name)
         {
-            if (_data.List[index].Name == name) return false;
-            _data.List[index].Name = name;
+            if (_all[index].Name == name) return false;
+            _all[index].Name = name;
             Commit();
             return true;
         }
 
         public bool SetAddress(int index, int address)
         {
-            var item = _data.List[index];
+            var item = _all[index];
             if (item.Offset != null && item.Address == address) return false;
             // Keeps the number of digits used in the file.
             item.MovedTo = null;
@@ -150,6 +181,7 @@ namespace HexTools.Core
 
         public void Insert(int index)
         {
+            index = Math.Min(index, _data.List.Count);
             _data.List.Insert(index, NewItem(index));
             Commit();
         }
@@ -164,6 +196,11 @@ namespace HexTools.Core
 
         public void Remove(int index)
         {
+            if (!IsInFile(index))
+            {
+                _addition.Remove(index - _data.List.Count);
+                return;
+            }
             if (_data.List.Count <= 1) return;
             _data.List.RemoveAt(index);
             Commit();
@@ -171,7 +208,8 @@ namespace HexTools.Core
 
         public void Move(int from, int to)
         {
-            if (from == to) return;
+            to = Math.Min(to, _data.List.Count - 1);
+            if (from == to || !IsInFile(from)) return;
             var item = _data.List[from];
             _data.List.RemoveAt(from);
             _data.List.Insert(to, item);
@@ -190,7 +228,7 @@ namespace HexTools.Core
         public bool ResetItem(int index)
         {
             var defaults = Parse(_default).List;
-            if (index >= defaults.Count) return false;
+            if (index >= defaults.Count || !IsInFile(index)) return false;
             _data.List[index] = defaults[index];
             Commit();
             return true;

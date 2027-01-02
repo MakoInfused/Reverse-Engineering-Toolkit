@@ -109,7 +109,7 @@ namespace HexTools.Core
     /// </summary>
     public sealed class StepFormat
     {
-        public BankLayout Banks { get; set; } = new BankLayout();
+        public BankLayout Banks { get; set; }
         [JsonConverter(typeof(HexNumberConverter))] public int Bank { get; set; }
         public string TableName { get; set; } = "Script";
 

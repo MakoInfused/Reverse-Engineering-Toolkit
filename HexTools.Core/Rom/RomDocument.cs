@@ -19,6 +19,7 @@ namespace HexTools.Core
         private readonly Stack<RomChange> _undo = new Stack<RomChange>();
         private readonly Stack<RomChange> _redo = new Stack<RomChange>();
         private RomChange _open;
+        private BankLayout _layout;
 
         public RomDocument() => FreeSpace = new FreeSpaceMap(this);
 
@@ -28,11 +29,17 @@ namespace HexTools.Core
         /// <summary>Size of the copier header: 0x200 for headered ROMs, otherwise 0.</summary>
         public int HeaderSize { get; private set; }
 
+        /// <summary>How the console shows this ROM. The editor passes it to <see cref="Open"/>, nothing here guesses it.</summary>
+        public BankLayout Layout => _layout ?? ExpectedLayout ?? throw new InvalidOperationException("The layout of this ROM is not known, so its addresses cannot be converted.");
+
+        /// <summary>Used while no ROM is open, for example for lists with addresses. The editor sets it when it is only for one game.</summary>
+        public BankLayout ExpectedLayout { get; set; }
+
         public int Length => _data.Length;
         public bool IsOpen => _data.Length > 0;
-        public bool CanUndo => _undo.Count > 0;
-        public bool CanRedo => _redo.Count > 0;
-        public bool HasUnsavedChanges => IsOpen && !BytesEqual(_data, _saved);
+        public bool CanUndo => !IsPreview && _undo.Count > 0;
+        public bool CanRedo => !IsPreview && _redo.Count > 0;
+        public bool HasUnsavedChanges => IsOpen && !BytesEqual(_own?.Data ?? _data, _saved);
 
         /// <summary>Applied changes, oldest first.</summary>
         public IReadOnlyList<RomChange> History => _undo.Reverse().ToList();
@@ -53,20 +60,99 @@ namespace HexTools.Core
         /// <summary>The live bytes. Treat as read only: writing here bypasses undo.</summary>
         public byte[] Data => _data;
 
-        public void Open(byte[] data)
+        #region Preview
+
+        /// <summary>The open ROM while another one is shown.</summary>
+        private sealed class OwnData
+        {
+            public byte[] Data;
+            public int Header;
+            public BankLayout Layout;
+        }
+
+        private OwnData _own;
+
+        /// <summary>For the user, when an edit was refused.</summary>
+        public const string PreviewMessage = "This is the original ROM, which can only be viewed. Go back to your version to change something.";
+
+        /// <summary>True while another ROM is shown instead of the open one. Nothing can be changed then, and undo waits.</summary>
+        public bool IsPreview => _own != null;
+
+        /// <summary>True during the <see cref="Reset"/> which only switches between the open ROM and the one of the preview.</summary>
+        public bool IsSwitching { get; private set; }
+
+        /// <summary>Raised before another ROM is shown, or the open one again.</summary>
+        public event EventHandler Switching;
+
+        /// <summary>Raised when something tried to change the ROM of the preview.</summary>
+        public event EventHandler Refused;
+
+        /// <summary>Shows another ROM, such as the one without the changes. The open one stays as it is, with its history.</summary>
+        public void BeginPreview(byte[] data, BankLayout layout = null)
+        {
+            if (!IsOpen || IsPreview) return;
+            int header = FindHeader(data);
+            Switch(() =>
+            {
+                _own = new OwnData { Data = _data, Header = HeaderSize, Layout = _layout };
+                _data = (byte[])data.Clone();
+                HeaderSize = header;
+                _layout = layout;
+            });
+        }
+
+        /// <summary>Shows the open ROM again. Everything which writes files calls this first.</summary>
+        public void EndPreview()
+        {
+            if (IsPreview) Switch(RestoreOwn);
+        }
+
+        private void RestoreOwn()
+        {
+            _data = _own.Data;
+            HeaderSize = _own.Header;
+            _layout = _own.Layout;
+            _own = null;
+        }
+
+        private void Switch(Action action)
+        {
+            Switching?.Invoke(this, EventArgs.Empty);
+            action();
+            IsSwitching = true;
+            try { Reset?.Invoke(this, EventArgs.Empty); }
+            finally { IsSwitching = false; }
+        }
+
+        /// <summary>Returns true when nothing can be changed now, and tells the user.</summary>
+        internal bool Refuse()
+        {
+            if (!IsPreview) return false;
+            Refused?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        #endregion
+
+        private static int FindHeader(byte[] data)
         {
             if (data == null || data.Length == 0) throw new InvalidDataException("The file is empty.");
-
-            int header;
             switch (data.Length % 0x400)
             {
-                case 0x000: header = 0; break;
-                case 0x200: header = 0x200; break;
+                case 0x000: return 0;
+                case 0x200: return 0x200;
                 default: throw new InvalidDataException("The file is not a valid SNES ROM.");
             }
+        }
 
+        /// <param name="layout">Needed for everything which follows pointers. See <see cref="SnesCartridge"/> for SNES games.</param>
+        public void Open(byte[] data, BankLayout layout = null)
+        {
+            int header = FindHeader(data);
+            _own = null;
             _data = data;
             HeaderSize = header;
+            _layout = layout;
             _undo.Clear();
             _redo.Clear();
             _saved = (byte[])_data.Clone();
@@ -75,8 +161,10 @@ namespace HexTools.Core
 
         public void Close()
         {
+            _own = null;
             _data = new byte[0];
             _saved = _data;
+            _layout = null;
             HeaderSize = 0;
             _undo.Clear();
             _redo.Clear();
@@ -88,6 +176,7 @@ namespace HexTools.Core
 
         public void MarkSaved()
         {
+            if (IsPreview) throw new InvalidOperationException(PreviewMessage);
             _saved = (byte[])_data.Clone();
             Saved?.Invoke(this, EventArgs.Empty);
         }
@@ -131,7 +220,7 @@ namespace HexTools.Core
         {
             if (bytes == null) throw new ArgumentNullException(nameof(bytes));
             var before = Read(offset, bytes.Length);
-            if (BytesEqual(before, bytes)) return null;
+            if (BytesEqual(before, bytes) || Refuse()) return null;
             return Record(new RomChange(this, source, offset, before, (byte[])bytes.Clone(), _data.Length, _data.Length));
         }
 
@@ -139,13 +228,14 @@ namespace HexTools.Core
         public RomChange Resize(IChangeSource source, int newLength)
         {
             if (newLength <= 0) throw new ArgumentOutOfRangeException(nameof(newLength));
-            if (newLength == _data.Length) return null;
+            if (newLength == _data.Length || Refuse()) return null;
             return Record(RomChange.ForResize(this, source, _data, newLength));
         }
 
         /// <summary>Runs several writes as one undo step.</summary>
         public void Group(IChangeSource source, Action<RomDocument> edits)
         {
+            if (Refuse()) return;
             if (_open != null) { edits(this); return; }
             var group = new RomChange(this, source, 0, new byte[0], new byte[0], _data.Length, _data.Length);
             _open = group;

@@ -25,8 +25,14 @@ namespace HexTools.Wpf
         [TypeConverter(typeof(HexIntConverter))] public int Offset { get; set; }
         public int Length { get; set; } = 1;
         public long Maximum { get; set; } = long.MaxValue;
+
+        /// <summary>See <see cref="TableColumn.Unit"/>.</summary>
+        public int Unit { get; set; } = 1;
         public bool IsRunningTotal { get; set; }
         public bool LastRowIsTotal { get; set; }
+
+        /// <summary>See <see cref="TableColumn.FindHighByte"/>. Set this before the table is shown.</summary>
+        public Func<int, int, int?> FindHighByte { get; set; }
 
         /// <summary>Shows hexadecimal numbers.</summary>
         public bool IsHex { get; set; }
@@ -159,6 +165,13 @@ namespace HexTools.Wpf
             set => _field.Count = value;
         }
 
+        /// <summary>The number of the first row.</summary>
+        public int FirstNumber
+        {
+            get => _field.FirstNumber;
+            set => _field.FirstNumber = value;
+        }
+
         /// <summary>Title of the column with the row numbers, or empty to hide it.</summary>
         public string NumberHeader { get; set; } = "";
 
@@ -227,7 +240,9 @@ namespace HexTools.Wpf
                     Offset = field.Offset,
                     Length = field.Length,
                     Maximum = field.Maximum,
+                    Unit = field.Unit,
                     IsRunningTotal = field.IsRunningTotal,
+                    FindHighByte = (record, row) => field.FindHighByte?.Invoke(record, row),
                     LastRowIsTotal = field.LastRowIsTotal
                 });
                 _choices.Add(null);
@@ -388,6 +403,7 @@ namespace HexTools.Wpf
                     HexDigits = Definition.IsHex ? Definition.Length * 2 : 0,
                     Minimum = range.Item1,
                     Maximum = range.Item2,
+                    Increment = Definition.Unit,
                     Value = value,
                     ShowSteps = false
                 };

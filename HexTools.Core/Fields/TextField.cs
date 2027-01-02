@@ -38,6 +38,15 @@ namespace HexTools.Core
         /// <summary>The most bytes a text can have, here or somewhere else.</summary>
         public int Limit => IsHex || Relocate == null ? Capacity : Math.Max(Capacity, MaximumLength);
 
+        /// <summary>
+        /// Makes a text as long as its place. Gets the bytes and the length. Without it, the unused space is filled with zeros.
+        /// <see cref="FindEnd"/> has to know how to take that away again.
+        /// </summary>
+        public Func<byte[], int, byte[]> Fill { get; set; }
+
+        /// <summary>How long a text is without what <see cref="Fill"/> has added. Without it, the zeros at the end do not count.</summary>
+        public Func<byte[], int> FindEnd { get; set; }
+
         public TextTable Table { get; set; } = TextTable.Current;
         public string Value { get; private set; } = "";
 
@@ -81,12 +90,20 @@ namespace HexTools.Core
             return IsHex ? bytes.Length : TrimPadding(bytes, 0).Length;
         }
 
-        // Unused space at the end of a text is filled with zeros.
-        private static byte[] TrimPadding(byte[] bytes, int minimum)
+        private byte[] TrimPadding(byte[] bytes, int minimum)
         {
             int length = bytes.Length;
-            while (length > minimum && bytes[length - 1] == 0) length--;
+            if (FindEnd != null) length = Math.Max(minimum, FindEnd(bytes));
+            else while (length > minimum && bytes[length - 1] == 0) length--;
             return bytes.Take(length).ToArray();
+        }
+
+        private byte[] AddPadding(byte[] bytes)
+        {
+            if (bytes.Length >= Capacity) return bytes;
+            if (Fill != null) bytes = Fill(bytes, Capacity);
+            Array.Resize(ref bytes, Capacity);
+            return bytes;
         }
 
         private bool ContainsEnd(byte[] bytes) =>
@@ -122,6 +139,17 @@ namespace HexTools.Core
             var bytes = Encode(part);
             Error = error;
             return bytes != null;
+        }
+
+        /// <summary>
+        /// The same as <see cref="Preview"/>, with the unused space at the end when the text is shorter than its place.
+        /// A game which only looks for the end of the text shows that space as well.
+        /// </summary>
+        public byte[] PreviewStored(string text)
+        {
+            if (text == Value && IsAvailable) return Rom.Read(_start, Capacity);
+            var bytes = Preview(text);
+            return bytes == null || IsHex ? bytes : AddPadding(bytes);
         }
 
         /// <summary>The bytes for a text which was not saved yet, or null when it cannot be stored.</summary>
@@ -168,7 +196,7 @@ namespace HexTools.Core
                 return false;
             }
 
-            Array.Resize(ref bytes, Capacity);
+            bytes = AddPadding(bytes);
             if (!WriteBytes(_start, bytes)) return false;
             _used = IsHex ? bytes.Length : TrimPadding(bytes, 0).Length;
             Value = text;

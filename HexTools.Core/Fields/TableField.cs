@@ -11,11 +11,20 @@ namespace HexTools.Core
         public int Length { get; set; } = 1;
         public long Maximum { get; set; } = long.MaxValue;
 
+        /// <summary>What one of the stored number stands for. Values in between are rounded to the nearest one. Not for columns with a running total.</summary>
+        public int Unit { get; set; } = 1;
+
         /// <summary>
         /// The ROM stores the gain since the previous row, and the table shows the running total.
         /// The first row is always stored as a total.
         /// </summary>
         public bool IsRunningTotal { get; set; }
+
+        /// <summary>
+        /// Where one more byte of the value is, above the others, when it is not next to them. Gets the record and the row, and returns the address in the file
+        /// with the header, or null when there is none.
+        /// </summary>
+        public Func<int, int, int?> FindHighByte { get; set; }
 
         /// <summary>The last row is stored as a total too, unless it is 0.</summary>
         public bool LastRowIsTotal { get; set; }
@@ -36,15 +45,16 @@ namespace HexTools.Core
 
     public sealed class TableRow
     {
-        internal TableRow(int index, int columns)
+        internal TableRow(int index, int columns, int firstNumber)
         {
             Index = index;
+            Number = index + firstNumber;
             Values = new long[columns];
             Bases = new long[columns];
         }
 
         public int Index { get; }
-        public int Number => Index + 1;
+        public int Number { get; }
         public long[] Values { get; }
 
         /// <summary>The part of each value which comes from the previous row.</summary>
@@ -66,6 +76,9 @@ namespace HexTools.Core
         public bool UsesRecordOffset { get; set; }
 
         public CountMode CountMode { get; set; }
+
+        /// <summary>The number of the first row, as the user sees it.</summary>
+        public int FirstNumber { get; set; } = 1;
 
         /// <summary>The number of rows, or where to find it, depending on <see cref="CountMode"/>.</summary>
         public int Count { get; set; }
@@ -89,16 +102,17 @@ namespace HexTools.Core
             var rows = new List<TableRow>(count);
             for (int r = 0; r < count; r++)
             {
-                var row = new TableRow(r, Columns.Count);
+                var row = new TableRow(r, Columns.Count, FirstNumber);
                 for (int c = 0; c < Columns.Count; c++)
                 {
                     var column = Columns[c];
                     long stored = HexConvert.ReadNumber(Rom.Read(Address + r * RowLength + column.Offset, column.Length), Endian.Little);
+                    if (column.FindHighByte?.Invoke(record, r) is int high) stored |= (long)Rom.Read(high, 1)[0] << column.Length * 8;
                     bool gain = column.IsRunningTotal && r > 0
                         && !(column.LastRowIsTotal && r == count - 1 && stored != 0)
                         && !(Rules?.IsTotal(record, r) ?? false);
                     row.Bases[c] = gain ? rows[r - 1].Values[c] : 0;
-                    row.Values[c] = row.Bases[c] + stored;
+                    row.Values[c] = row.Bases[c] + stored * column.Unit;
                 }
                 rows.Add(row);
             }
@@ -125,7 +139,7 @@ namespace HexTools.Core
         public Tuple<long, long> Range(int row, int column)
         {
             long floor = Rows[row].Bases[column];
-            return Tuple.Create(floor, Math.Min(Columns[column].Maximum, floor + HexConvert.MaxValue(Columns[column].Length)));
+            return Tuple.Create(floor, Math.Min(Columns[column].Maximum, floor + Columns[column].Unit * HexConvert.MaxValue(Columns[column].Length + (Columns[column].FindHighByte?.Invoke(Context.Record, row) == null ? 0 : 1))));
         }
 
         /// <summary>Writes a cell and reloads the table, because later rows can depend on it.</summary>
@@ -138,14 +152,37 @@ namespace HexTools.Core
                 Error = $"{Columns[column].Name} has to be between {range.Item1:N0} and {range.Item2:N0} here.";
                 return false;
             }
+            int unit = Columns[column].Unit;
+            if (unit > 1) value = (value + unit / 2) / unit * unit;
             if (value == Rows[row][column]) return true;
 
             string name = Name;
             Name = $"{name} {Columns[column].Name} {Rows[row].Number}".Trim();
             try
             {
-                var bytes = HexConvert.WriteNumber(value - range.Item1, Columns[column].Length, Endian.Little);
-                if (!WriteBytes(Address + row * RowLength + Columns[column].Offset, bytes)) return false;
+                int length = Columns[column].Length, address = Address + row * RowLength + Columns[column].Offset;
+                int? high = Columns[column].FindHighByte?.Invoke(Context.Record, row);
+                var bytes = HexConvert.WriteNumber((value - range.Item1) / unit, length + (high == null ? 0 : 1), Endian.Little);
+                if (high == null)
+                {
+                    if (!WriteBytes(address, bytes)) return false;
+                }
+                else
+                {
+                    try
+                    {
+                        Rom.Group(this, rom =>
+                        {
+                            rom.Write(this, address, bytes.Take(length).ToArray());
+                            rom.Write(this, high.Value, new[] { bytes[length] });
+                        });
+                    }
+                    catch (RomRangeException ex)
+                    {
+                        Error = ex.Message;
+                        return false;
+                    }
+                }
             }
             finally { Name = name; }
             Load();

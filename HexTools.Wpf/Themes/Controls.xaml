@@ -9,6 +9,7 @@
     <Geometry x:Key="Icon.Count">M2,3 H4 V4.5 H2 Z M6,3 H14 V4.5 H6 Z M2,7.25 H4 V8.75 H2 Z M6,7.25 H14 V8.75 H6 Z M2,11.5 H4 V13 H2 Z M6,11.5 H14 V13 H6 Z</Geometry>
     <Geometry x:Key="Icon.Reset">M8,2.5 A5.5,5.5 0 1 1 2.6,7 L4.1,7.3 A4,4 0 1 0 8,4 L8,6.5 L4,3.25 L8,0 Z</Geometry>
     <Geometry x:Key="Icon.Up">M3.2,10.6 L2.1,9.5 L8,3.6 L13.9,9.5 L12.8,10.6 L8,5.8 Z</Geometry>
+    <Geometry x:Key="Icon.Sort">M4,2 L1,5.5 H3.2 V14 H4.8 V5.5 H7 Z M12,14 L15,10.5 H12.8 V2 H11.2 V10.5 H9 Z</Geometry>
     <Geometry x:Key="Icon.Down">M3.2,5.4 L2.1,6.5 L8,12.4 L13.9,6.5 L12.8,5.4 L8,10.2 Z</Geometry>
     <Geometry x:Key="Icon.Import">M7.25,1.5 H8.75 V8.2 L11.2,5.75 L12.25,6.8 L8,11.05 L3.75,6.8 L4.8,5.75 L7.25,8.2 Z M2,12.75 H14 V14.25 H2 Z</Geometry>
     <Geometry x:Key="Icon.Export">M7.25,11 H8.75 V4.35 L11.2,6.8 L12.25,5.75 L8,1.5 L3.75,5.75 L4.8,6.8 L7.25,4.35 Z M2,12.75 H14 V14.25 H2 Z</Geometry>
@@ -789,7 +790,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="hex:HexImage">
                     <DockPanel>
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <DockPanel x:Name="Top" DockPanel.Dock="Top" Margin="0,0,0,10">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <Button x:Name="PART_Import" Content="Import…" ToolTip="Replaces the graphics with a picture. It needs the same size and colors." />
                                 <Button x:Name="PART_Export" Content="Export…" Margin="8,0,0,0" ToolTip="Saves the graphics as a picture" />
@@ -803,6 +804,11 @@
                             </ScrollViewer>
                         </Border>
                     </DockPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsPreview" Value="True">
+                            <Setter TargetName="Top" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -996,12 +1002,13 @@
                                     <Path Data="{StaticResource Icon.Search}" Fill="{DynamicResource Hex.TextMuted}" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" IsHitTestVisible="False" />
                                 </Grid>
                                 <WrapPanel x:Name="Tools" DockPanel.Dock="Bottom" Margin="8,4,8,8">
-                                    <Button Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Plus}" Command="{x:Static hex:RecordPage.Append}" ToolTip="Add an item at the end" />
-                                    <Button Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Minus}" Command="{x:Static hex:RecordPage.Delete}" ToolTip="Delete the selected item (Ctrl+Delete)" />
+                                    <Button x:Name="AddTool" Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Plus}" Command="{x:Static hex:RecordPage.Append}" ToolTip="{TemplateBinding AddHint}" ToolTipService.ShowOnDisabled="True" />
+                                    <Button x:Name="DeleteTool" Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Minus}" Command="{x:Static hex:RecordPage.Delete}" ToolTip="{TemplateBinding DeleteHint}" ToolTipService.ShowOnDisabled="True" />
                                     <Button Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Up}" Command="{x:Static hex:RecordPage.MoveUp}" ToolTip="Move up (Alt+Up)" />
                                     <Button Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Down}" Command="{x:Static hex:RecordPage.MoveDown}" ToolTip="Move down (Alt+Down)" />
-                                    <Button Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Count}" Command="{x:Static hex:RecordPage.ResizeList}" ToolTip="Set the number of items" />
-                                    <Button Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Reset}" Command="{x:Static hex:RecordPage.ResetAll}" ToolTip="Reset the whole list" />
+                                    <Button Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Sort}" Command="{x:Static hex:RecordPage.ChooseOrder}" ToolTip="Order of the list: by ID, by name or custom" />
+                                    <Button x:Name="CountTool" Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Count}" Command="{x:Static hex:RecordPage.ResizeList}" ToolTip="Set the number of items" />
+                                    <Button x:Name="ResetTool" Style="{StaticResource Hex.IconButton}" Tag="{StaticResource Icon.Reset}" Command="{x:Static hex:RecordPage.ResetAll}" ToolTip="Reset the whole list" />
                                 </WrapPanel>
                                 <ListBox x:Name="PART_List" TextSearch.TextPath="Name">
                                     <ListBox.ItemContainerStyle>
@@ -1040,8 +1047,22 @@
                         </Trigger>
                         <Trigger Property="HasEditor" Value="True"><Setter TargetName="AddressCard" Property="Visibility" Value="Collapsed" /></Trigger>
                         <Trigger Property="CanEditList" Value="False">
-                            <Setter TargetName="Tools" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="CountTool" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="ResetTool" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="AddressCard" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="CanGrow" Value="True">
+                            <Setter TargetName="PART_List" Property="ContextMenu">
+                                <Setter.Value>
+                                    <ContextMenu>
+                                        <MenuItem Command="{x:Static hex:RecordPage.Rename}" />
+                                        <MenuItem Command="{x:Static hex:RecordPage.Delete}" />
+                                        <Separator />
+                                        <MenuItem Command="{x:Static hex:RecordPage.MoveTop}" />
+                                        <MenuItem Command="{x:Static hex:RecordPage.MoveBottom}" />
+                                    </ContextMenu>
+                                </Setter.Value>
+                            </Setter>
                         </Trigger>
                         <Trigger Property="CanEditList" Value="True">
                             <Setter TargetName="PART_List" Property="ContextMenu">

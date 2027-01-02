@@ -68,8 +68,8 @@ namespace HexTools.Core
             try
             {
                 Rom.Write(this, address, bytes);
-                Error = null;
-                return true;
+                Error = Rom.IsPreview ? RomDocument.PreviewMessage : null;
+                return Error == null;
             }
             catch (RomRangeException ex)
             {

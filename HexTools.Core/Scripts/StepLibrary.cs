@@ -59,6 +59,10 @@ namespace HexTools.Core
         /// </summary>
         public Action<IChangeSource, IReadOnlyCollection<string>> Prepare { get; set; }
 
+        /// <summary>Gives a copy of the bank with the code of the game its original bytes back where the program was changed on purpose, so that the steps are still known. Without the header.</summary>
+        public Func<byte[], byte[]> Undo { get; set; } = program => program;
+        private byte[] _known;
+
         /// <summary>Names an entry for messages.</summary>
         public Func<int, string> NameScript { get; set; } = index => index.ToString();
 
@@ -90,6 +94,7 @@ namespace HexTools.Core
                 var bank = offset < 0 ? null : _rom.Read(_rom.HeaderSize + offset, _format.Banks.Size);
                 if (_shown != null && offset == _bankOffset && RomDocument.BytesEqual(program, _program) && (bank == null || RomDocument.BytesEqual(bank, _bank))) return _shown;
                 _program = program;
+                _known = Undo(program);
                 _bank = bank;
                 _bankOffset = offset;
                 Read();
@@ -157,7 +162,7 @@ namespace HexTools.Core
         {
             var step = _format.Steps.FirstOrDefault(s => s.Offsets.Contains(address));
             if (step == null || At(address) + step.Length > _program.Length) return null;
-            return StepFormat.Checksum(_program, At(address), step.Length, step.Arguments.Select(a => new KeyValuePair<int, int>(a.Offset.Value, a.Length))) == step.Check ? step : null;
+            return StepFormat.Checksum(_known, At(address), step.Length, step.Arguments.Select(a => new KeyValuePair<int, int>(a.Offset.Value, a.Length))) == step.Check ? step : null;
         }
 
         private Script ReadConverted(int list, int pointer)

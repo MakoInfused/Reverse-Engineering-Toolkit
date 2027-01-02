@@ -14,6 +14,16 @@ A control in `HexTools.Wpf` only owns a field and shows it. `HexNumberBox`, for 
 
 To move to another UI framework later, write new controls against `HexTools.Core`. No offsets, limits or byte orders are known to the controls.
 
+## Addresses of the console
+
+The toolkit does not assume how a cartridge is laid out. `BankLayout` describes it: the size of a bank, where it starts, and which banks there are. An editor which knows its game opens
+the ROM with `RomDocument.Open(data, layout)`. Without a layout, only offsets in the file work. `SnesCartridge` has LoROM and HiROM, and `SnesCartridge.FindLayout` finds the one of a SNES ROM with its header.
+
+## Lists which grow
+
+`DefinitionFile` shows a list from a file next to the editor. Editors can store new entries somewhere else, for example in the ROM: they set `IListAddition`, or bring their own list
+with `IGrowingList`. `RecordPage` has the buttons for it, and lets the user sort a list by ID, by name or in a custom order.
+
 ## Projects and patches
 
 A project file is JSON and the same for every editor. An editor only brings the extension (`ProjectFileKind`), so `.lotss` files are project files of the DBZ LotSS Editor.

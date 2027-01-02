@@ -56,14 +56,14 @@ namespace HexTools.Wpf
 
             Symbols.Source = () => Renderer == null || !RomDocument.Current.IsOpen ? new MessageSymbol[0]
                 // The code for the end of the text cannot be inside of it.
-                : Renderer.GetSymbols(RomDocument.Current, TextTable.Current).Where(symbol => ((TextField)TextBox.Field).CanContain(symbol.Text)).ToList();
+                : Renderer.GetSymbols(RomDocument.Current, Table).Where(symbol => ((TextField)TextBox.Field).CanContain(symbol.Text)).ToList();
             Symbols.Inserted += (s, symbol) => Insert(symbol.Text);
             TextBox.IsEnabledChanged += (s, e) => Symbols.IsEnabled = TextBox.IsEnabled;
             Symbols.IsEnabled = TextBox.IsEnabled;
             // These live as long as the program, like the page.
             RomDocument.Current.Reset += (s, e) => Symbols.Invalidate(true);
             RomDocument.Current.Changed += (s, e) => Symbols.Invalidate(false);
-            TextTable.Current.Changed += (s, e) => Symbols.Invalidate(true);
+            Table = TextTable.Current;
 
             TextBox.TextChanged += (s, e) => ShowPreview();
             TextBox.Field.Loaded += (s, e) =>
@@ -74,6 +74,21 @@ namespace HexTools.Wpf
         }
 
         public HexTextBox TextBox { get; }
+
+        /// <summary>The codes of the text. Some windows of a game can have other ones than the rest.</summary>
+        public TextTable Table
+        {
+            get => ((TextField)TextBox.Field).Table;
+            set
+            {
+                Table.Changed -= ForgetSymbols;
+                ((TextField)TextBox.Field).Table = value;
+                value.Changed += ForgetSymbols;
+                Symbols.Invalidate(true);
+            }
+        }
+
+        private void ForgetSymbols(object sender, EventArgs e) => Symbols.Invalidate(true);
 
         /// <summary>The buttons below the text.</summary>
         public SymbolPanel Symbols { get; } = new SymbolPanel();
@@ -108,7 +123,7 @@ namespace HexTools.Wpf
         {
             if (SelectedIndex != 1 || Renderer == null || !RomDocument.Current.IsOpen) return;
             var field = (TextField)TextBox.Field;
-            var bytes = field.IsAvailable ? field.Preview(TextBox.Text) : null;
+            var bytes = field.IsAvailable ? field.PreviewStored(TextBox.Text) : null;
             _pages = bytes == null ? new MessagePage[0] : Renderer.Parse(bytes);
             ShowPage(_page);
         }

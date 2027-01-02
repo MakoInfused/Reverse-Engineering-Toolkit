@@ -28,15 +28,16 @@ namespace HexTools.Core
         /// </summary>
         public virtual IReadOnlyList<MessageSymbol> GetSymbols(RomDocument rom, TextTable table) => table.Entries.Keys
             .Where(code => !IsTyped(table, code))
-            .Select(code => new MessageSymbol { Name = NameOf(table, code), Group = "Special characters", Text = TextOf(table, code), Length = code > 0xFF ? 2 : 1 }).ToList();
+            .Select(code => new MessageSymbol { Name = NameOf(table, code), Group = "Special characters", Text = TextOf(table, code), Length = TextTable.LengthOf(code) }).ToList();
 
         /// <summary>The text for a code. Reading it back always gives the same code.</summary>
         protected static string TextOf(TextTable table, int code)
         {
-            var bytes = code > 0xFF ? new[] { (byte)(code >> 8), (byte)code } : new[] { (byte)code };
+            int length = TextTable.LengthOf(code);
+            var bytes = Enumerable.Range(1, length).Select(i => (byte)(code >> 8 * (length - i))).ToArray();
             string text = table.Decode(bytes);
             // Some texts can also be read as several shorter ones.
-            return table.Encode(text).SequenceEqual(bytes) ? text : code > 0xFF ? $"<${code:X4}>" : $"<${code:X2}>";
+            return table.Encode(text).SequenceEqual(bytes) ? text : TextTable.Unknown(code);
         }
 
         /// <summary>The text without its brackets.</summary>

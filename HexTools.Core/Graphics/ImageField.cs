@@ -254,7 +254,7 @@ namespace HexTools.Core
         }
     }
 
-    /// <summary>A table of LoROM pointers which has to follow when data is moved.</summary>
+    /// <summary>A table of pointers with banks which has to follow when data is moved.</summary>
     public sealed class PointerTable
     {
         /// <summary>Headerless offset.</summary>
@@ -269,9 +269,9 @@ namespace HexTools.Core
         public static int Move(RomDocument rom, IChangeSource source, ImageConflict conflict, MemoryChunk target, PointerTable table)
         {
             if (conflict.Data.Length > target.Length) throw new InvalidOperationException("The selected space is too small.");
-            int oldPointer = HexConvert.PcToSnes(conflict.Address - rom.HeaderSize);
-            int newPointer = HexConvert.PcToSnes(target.Address);
-            if ((target.Address & 0x7FFF) + conflict.Data.Length > 0x8000)
+            int oldPointer = rom.Layout.ToAddress(conflict.Address - rom.HeaderSize);
+            int newPointer = rom.Layout.ToAddress(target.Address);
+            if (target.Address + conflict.Data.Length > rom.Layout.FindBankEnd(target.Address))
                 throw new InvalidOperationException("The selected space crosses a bank, which the game cannot read.");
 
             var pointers = Enumerable.Range(0, table.Count)
@@ -292,9 +292,9 @@ namespace HexTools.Core
         /// <summary>Free space that can hold the data without crossing a bank.</summary>
         /// <param name="minimumAddress">Ignores everything before this address.</param>
         public static IReadOnlyList<MemoryChunk> Candidates(RomDocument rom, int size, int minimumAddress = 0) =>
-            Candidates(rom.Data, rom.HeaderSize, size, minimumAddress);
+            Candidates(rom.Data, rom.HeaderSize, rom.Layout, size, minimumAddress);
 
-        public static IReadOnlyList<MemoryChunk> Candidates(byte[] data, int headerSize, int size, int minimumAddress = 0)
+        public static IReadOnlyList<MemoryChunk> Candidates(byte[] data, int headerSize, BankLayout layout, int size, int minimumAddress = 0)
         {
             var result = new List<MemoryChunk>();
             foreach (var chunk in FreeSpaceMap.Find(data, headerSize, size, minimumAddress))
@@ -302,9 +302,8 @@ namespace HexTools.Core
                 int address = chunk.Address, end = chunk.Address + chunk.Length;
                 while (address < end)
                 {
-                    int bankEnd = Math.Min((address | 0x7FFF) + 1, end);
-                    // Banks $7E and $7F are RAM.
-                    if (address >= 0x3F0000) break;
+                    int bankEnd = Math.Min(layout.FindBankEnd(address), end);
+                    if (layout.Limit > 0 && address >= layout.Limit) break;
                     if (bankEnd - address >= size) result.Add(new MemoryChunk(address, bankEnd - address));
                     address = bankEnd;
                 }

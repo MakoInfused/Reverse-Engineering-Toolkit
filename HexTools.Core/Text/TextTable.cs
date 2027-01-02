@@ -21,29 +21,58 @@ namespace HexTools.Core
         private readonly SortedDictionary<int, string> _entries = new SortedDictionary<int, string>();
         private Dictionary<string, int> _codes = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        // The first bytes of codes with two bytes. A byte which has an entry of its own is not one of them.
-        private readonly HashSet<int> _firstBytes = new HashSet<int>();
+        // The first bytes of codes with two or three bytes, and how many they have. A byte which has an entry of its own is not one of them.
+        private readonly Dictionary<int, int> _lengths = new Dictionary<int, int>();
         private HashSet<string> _prefixes = new HashSet<string>(StringComparer.Ordinal);
 
+        /// <summary>The ones of the file and the <see cref="Added"/> ones.</summary>
         public IReadOnlyDictionary<int, string> Entries => _entries;
+
+        /// <summary>Only the ones which belong into the file.</summary>
+        public IReadOnlyDictionary<int, string> FileEntries => _own;
+        private readonly SortedDictionary<int, string> _own = new SortedDictionary<int, string>();
+
+        /// <summary>More entries which only exist in the open ROM. A code of the file goes first.</summary>
+        public IReadOnlyDictionary<int, string> Added
+        {
+            get => _added;
+            set
+            {
+                _added = value ?? new Dictionary<int, string>();
+                Merge();
+            }
+        }
+        private IReadOnlyDictionary<int, string> _added = new Dictionary<int, string>();
+
+        private void Merge()
+        {
+            _entries.Clear();
+            foreach (var entry in _own.Concat(_added))
+                if (!_entries.ContainsKey(entry.Key)) _entries.Add(entry.Key, entry.Value);
+            Rebuild();
+        }
         public event EventHandler Changed;
 
         public bool Contains(int code) => _entries.ContainsKey(code);
 
         public void Replace(IEnumerable<KeyValuePair<int, string>> entries)
         {
-            _entries.Clear();
+            _own.Clear();
             foreach (var entry in entries)
-                if (!_entries.ContainsKey(entry.Key)) _entries.Add(entry.Key, entry.Value);
-            Rebuild();
+                if (!_own.ContainsKey(entry.Key)) _own.Add(entry.Key, entry.Value);
+            Merge();
         }
 
         private void Rebuild()
         {
             _codes = new Dictionary<string, int>(StringComparer.Ordinal);
             _prefixes = new HashSet<string>(StringComparer.Ordinal);
-            _firstBytes.Clear();
-            _firstBytes.UnionWith(_entries.Keys.Where(code => code > 0xFF && !_entries.ContainsKey(code >> 8)).Select(code => code >> 8));
+            _lengths.Clear();
+            foreach (int code in _entries.Keys.Where(code => code > 0xFF))
+            {
+                int length = LengthOf(code), first = code >> 8 * (length - 1);
+                if (!_entries.ContainsKey(first)) _lengths[first] = Math.Max(length, _lengths.TryGetValue(first, out int known) ? known : 0);
+            }
             foreach (var entry in _entries)
             {
                 string symbol = Symbol(entry.Value);
@@ -65,8 +94,7 @@ namespace HexTools.Core
             var text = new StringBuilder();
             for (int i = 0; i < bytes.Length; i++)
             {
-                int code = bytes[i];
-                if (_firstBytes.Contains(code) && i + 1 < bytes.Length) code = code << 8 | bytes[++i];
+                int code = ReadCode(bytes, ref i);
                 text.Append(_entries.TryGetValue(code, out string symbol) && symbol.Length > 0 && _codes[Symbol(symbol)] == code
                     ? Symbol(symbol)
                     : Unknown(code));
@@ -74,8 +102,20 @@ namespace HexTools.Core
             return text.ToString();
         }
 
-        // Codes without a symbol are written so that they survive being edited.
-        private static string Unknown(int code) => code > 0xFF ? $"<${code:X4}>" : $"<${code:X2}>";
+        /// <summary>Reads the code at a position, and moves the position to its last byte.</summary>
+        private int ReadCode(byte[] bytes, ref int position)
+        {
+            int code = bytes[position];
+            if (!_lengths.TryGetValue(code, out int length) || position + length > bytes.Length) return code;
+            for (int i = 1; i < length; i++) code = code << 8 | bytes[++position];
+            return code;
+        }
+
+        /// <summary>How many bytes a code has.</summary>
+        public static int LengthOf(int code) => code > 0xFFFF ? 3 : code > 0xFF ? 2 : 1;
+
+        /// <summary>How a code without a symbol is written, so that it survives being edited.</summary>
+        public static string Unknown(int code) => "<$" + code.ToString("X" + LengthOf(code) * 2) + ">";
 
         private static bool TryUnknown(string text, int start, out int code, out int length)
         {
@@ -84,7 +124,7 @@ namespace HexTools.Core
             if (start + 1 >= text.Length || text[start] != '<' || text[start + 1] != '$') return false;
             int end = text.IndexOf('>', start);
             int digits = end - start - 2;
-            if (digits != 2 && digits != 4) return false;
+            if (digits != 2 && digits != 4 && digits != 6) return false;
             length = end - start + 1;
             return int.TryParse(text.Substring(start + 2, digits), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out code);
         }
@@ -169,7 +209,7 @@ namespace HexTools.Core
         {
             var codes = new List<int>();
             for (int i = 0; i < bytes.Length; i++)
-                codes.Add(_firstBytes.Contains(bytes[i]) && i + 1 < bytes.Length ? bytes[i] << 8 | bytes[++i] : bytes[i]);
+                codes.Add(ReadCode(bytes, ref i));
             return codes;
         }
 
@@ -212,8 +252,7 @@ namespace HexTools.Core
 
         private static void Append(List<byte> bytes, int code)
         {
-            if (code > 0xFF) bytes.Add((byte)(code >> 8));
-            bytes.Add((byte)code);
+            for (int i = LengthOf(code) - 1; i >= 0; i--) bytes.Add((byte)(code >> 8 * i));
         }
 
         public static List<KeyValuePair<int, string>> Parse(byte[] file)

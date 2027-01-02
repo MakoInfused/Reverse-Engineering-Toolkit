@@ -31,6 +31,8 @@ namespace HexTools.Wpf
         public static readonly DependencyProperty MessageProperty = MessageKey.DependencyProperty;
         public static readonly DependencyProperty HeaderProperty =
             DependencyProperty.Register(nameof(Header), typeof(string), typeof(HexImage), new PropertyMetadata("Sprite"));
+        public static readonly DependencyProperty IsPreviewProperty =
+            DependencyProperty.Register(nameof(IsPreview), typeof(bool), typeof(HexImage), new PropertyMetadata(false));
 
         private readonly ImageField _field = new ImageField();
         private Image _image;
@@ -96,6 +98,9 @@ namespace HexTools.Wpf
 
         /// <summary>Returns the name which is suggested for an exported image, without the extension.</summary>
         public Func<string> ExportName { get; set; }
+
+        /// <summary>Only shows the graphics, for a page where they are not changed.</summary>
+        public bool IsPreview { get => (bool)GetValue(IsPreviewProperty); set => SetValue(IsPreviewProperty, value); }
 
         /// <summary>Raised when the user has chosen another place to start at, with a right click on the picture. Without a handler there is no such menu.</summary>
         public event EventHandler<int> OffsetPicked;

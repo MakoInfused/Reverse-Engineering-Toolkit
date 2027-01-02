@@ -39,9 +39,10 @@ namespace HexTools.Wpf
         public static List<ChoiceItem> Create(string sources, AddressFormat format, int digits, long? nullKey)
         {
             var items = new List<ChoiceItem>();
+            var layout = format == AddressFormat.PC || format == AddressFormat.Console ? RomDocument.Current.Layout : null;
             foreach (string name in (sources ?? "").Split(','))
                 foreach (var item in DefinitionCatalog.Find(name)?.Items ?? new SourceItem[0])
-                    items.Add(new ChoiceItem(item.Address.HasValue ? HexConvert.ConvertAddress(item.Address.Value, format, items.Count) : items.Count, ItemDetails.Describe(name, item), digits) { List = name.Trim(), Index = item.Index });
+                    items.Add(new ChoiceItem(item.Address.HasValue ? HexConvert.ConvertAddress(item.Address.Value, format, items.Count, layout) : items.Count, ItemDetails.Describe(name, item), digits) { List = name.Trim(), Index = item.Index });
             if (nullKey.HasValue) items.Add(new ChoiceItem(nullKey.Value, "None", digits));
             return items;
         }

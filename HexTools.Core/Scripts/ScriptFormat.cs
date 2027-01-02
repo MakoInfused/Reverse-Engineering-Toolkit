@@ -178,7 +178,7 @@ namespace HexTools.Core
     public sealed class ScriptFormat
     {
         /// <summary>How the ROM is divided into banks.</summary>
-        public BankLayout Banks { get; set; } = new BankLayout();
+        public BankLayout Banks { get; set; }
 
         /// <summary>The bank which all of these scripts are in at first.</summary>
         [JsonConverter(typeof(HexNumberConverter))] public int Bank { get; set; }

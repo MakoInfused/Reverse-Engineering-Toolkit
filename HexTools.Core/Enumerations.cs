@@ -9,10 +9,10 @@ namespace HexTools.Core
         Raw,
         /// <summary>The position in the list is used instead of the offset.</summary>
         Index,
-        /// <summary>A LoROM address, converted to a PC offset.</summary>
+        /// <summary>An address of the console, converted to a place in the file without its header. See <see cref="BankLayout"/>.</summary>
         PC,
-        /// <summary>A PC offset, converted to a LoROM address.</summary>
-        SnesLoRom
+        /// <summary>A place in the file without its header, converted to an address of the console.</summary>
+        Console
     }
 
     /// <summary>How a table finds its number of rows.</summary>
